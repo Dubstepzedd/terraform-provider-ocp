@@ -202,12 +202,15 @@ func (c *OCPClient) DoMutate(ctx context.Context, request GQLRequest, result int
 	switch probe.Typename {
 	case "":
 		return errors.New("GQL response mutation's __typename is empty")
-	case "Error":
+	case "Error", "Unauthorized", "OperationUnavailable":
 		var gqlError GQLMutationError
 		if err := json.Unmarshal(raw.Data, &gqlError); err != nil {
 			return err
 		}
-		return fmt.Errorf("mutation failed with: %s", gqlError.Message)
+		if gqlError.Message == "" {
+			return fmt.Errorf("mutation failed with %s", probe.Typename)
+		}
+		return fmt.Errorf("mutation failed with %s: %s", probe.Typename, gqlError.Message)
 	case "ValidationErrors":
 		var valErrors GQLMutationValidationErrors
 		if err := json.Unmarshal(raw.Data, &valErrors); err != nil {
