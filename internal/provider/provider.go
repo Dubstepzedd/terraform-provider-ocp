@@ -122,6 +122,7 @@ func (p *ocpProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		ocpdatasource.NewDataProtectionPolicyDataSource,
 		ocpdatasource.NewDomainDataSource,
 		ocpdatasource.NewNetworkDataSource,
+		ocpdatasource.NewProjectDataSource,
 		ocpdatasource.NewTagDataSource,
 		ocpdatasource.NewTemplateDataSource,
 		ocpdatasource.NewTierDataSource,
