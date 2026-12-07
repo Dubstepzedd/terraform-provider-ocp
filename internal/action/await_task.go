@@ -44,6 +44,7 @@ query task($id: GlobalID!) {
   taskExecution(id: $id) {
     id
     state
+    step
   }
 }
 `
@@ -63,6 +64,7 @@ func (a *awaitTaskAction) Invoke(ctx context.Context, req action.InvokeRequest, 
 			TaskExecution struct {
 				ID    string
 				State string
+				Step  string
 			}
 		}
 
@@ -80,17 +82,18 @@ func (a *awaitTaskAction) Invoke(ctx context.Context, req action.InvokeRequest, 
 			return
 		}
 
-		switch res.TaskExecution.State {
-		case "RUNNING":
+		done, outcomeErr := client.TaskOutcome(taskID.ValueString(), res.TaskExecution.State, res.TaskExecution.Step)
+		if outcomeErr != nil {
+			resp.Diagnostics.AddError("Task failed", outcomeErr.Error())
+			return
+		}
+		if done {
+			return
+		}
+		if res.TaskExecution.State == "RUNNING" {
 			resp.SendProgress(action.InvokeProgressEvent{
 				Message: "Awaiting task to finish...",
 			})
-		case "SUCCESS":
-			return
-
-		case "CANCELED", "FAILURE", "INVALID_INPUT":
-			resp.Diagnostics.AddError("Task failed", "completely")
-			return
 		}
 		select {
 		case <-ctx.Done():
