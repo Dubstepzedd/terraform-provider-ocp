@@ -244,6 +244,10 @@ func (vm *vmResourceModel) intoModel(ctx context.Context, data *client.VMGQL) di
 	var diags diag.Diagnostics
 	diags.Append(vm.intoModelWithoutCreationUnknown(ctx, data)...)
 
+	utils.ErrorIfTruncated(&diags, "localDiskList", data.Disks.IsTruncated())
+	utils.ErrorIfTruncated(&diags, "ipAddressList", data.IpAddressList.IsTruncated())
+	utils.ErrorIfTruncated(&diags, "tagList", data.Tags.IsTruncated())
+
 	diags.Append(vm.fromNICsGQL(ctx, data.NetworkInterfaceList, data.IpAddressList.GetNodes())...)
 	diags.Append(vm.fromDisksGQL(ctx, data.Disks.GetNodes())...)
 

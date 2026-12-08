@@ -27,14 +27,18 @@ func HasChangedWith[T attr.Value](plan T, state T) bool {
 
 func GetTFSetFromGQLConnection(ctx context.Context, connection client.ConnectionNodeGQL, diag *diag.Diagnostics) types.Set {
 	ids := connection.GetIDs()
-	if len(ids) == 100 {
-		diag.AddError("client error", "number of IDs possibly more then 100 & pagination is not yet implemented")
-	}
+	ErrorIfTruncated(diag, "list", connection.IsTruncated())
 	ret, diag_ := types.SetValueFrom(ctx, types.StringType, ids)
 	if diag_.HasError() {
 		diag.Append(diag_...)
 	}
 	return ret
+}
+
+func ErrorIfTruncated(diags *diag.Diagnostics, what string, truncated bool) {
+	if truncated {
+		diags.AddError("client error", fmt.Sprintf("%s: could not confirm that the whole list was read. OCP returns at most 100 items per list, so a longer list cannot be read by this provider", what))
+	}
 }
 
 func FromTFStringSetToGo(ctx context.Context, attr types.Set, diags *diag.Diagnostics) []string {

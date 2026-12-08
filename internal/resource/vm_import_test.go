@@ -51,7 +51,7 @@ const vmGQLFixture = `{
 	"memorySizeGB": 4,
 	"clusterType": "PRIMARY",
 	"antivirusType": "NONE",
-	"localDiskList": {"edges": [
+	"localDiskList": {"totalCount": 2, "edges": [
 		{"node": {"id": "disk-os", "key": 2000, "sizeGB": 80}},
 		{"node": {"id": "disk-1", "key": 1, "sizeGB": 50}}
 	]},
@@ -59,8 +59,8 @@ const vmGQLFixture = `{
 		{"id": "nic-1", "label": "eth0", "defaultGwIp": "10.0.0.1", "network": {"id": "net-1"},
 		 "ipv4Addresses": [{"IP": "10.0.0.5"}], "ipv6Addresses": []}
 	],
-	"tagList": {"edges": []},
-	"ipAddressList": {"edges": [
+	"tagList": {"totalCount": 0, "edges": []},
+	"ipAddressList": {"totalCount": 1, "edges": [
 		{"node": {"id": "ip-1", "IP": "10.0.0.5", "network": {"id": "net-1"}}}
 	]}
 }`

@@ -296,9 +296,17 @@ func (s *NodeGQL) GetID() string {
 }
 
 type ConnectionGQL[T node] struct {
-	Edges []struct {
+	TotalCount *int `json:"totalCount"`
+	Edges      []struct {
 		Node T `json:"node"`
 	} `json:"edges"`
+}
+
+func (s *ConnectionGQL[T]) IsTruncated() bool {
+	if s.TotalCount == nil {
+		return len(s.Edges) > 0
+	}
+	return *s.TotalCount > len(s.Edges)
 }
 
 func (s *ConnectionGQL[T]) GetIDs() []string {
@@ -388,13 +396,13 @@ fragment SeparationPodFrag on SeparationPodNode {
 	addNewWorkflows
 
 	osDistributionList
-	dataProtectionPolicyList(first: 100) { edges { node { id } } }
-	dedicatedClusterList(first: 100) { edges { node { id } } }
-	domainList(first: 100) { edges { node { id } } }
-	networkList(first: 100) { edges { node { id } } }
-	patchingWindowList(first: 100) { edges { node { id } } }
-	tierList(first: 100) { edges { node { id } } }
-	workflowList(first: 100) { edges { node { id } } }
+	dataProtectionPolicyList(first: 100) { totalCount edges { node { id } } }
+	dedicatedClusterList(first: 100) { totalCount edges { node { id } } }
+	domainList(first: 100) { totalCount edges { node { id } } }
+	networkList(first: 100) { totalCount edges { node { id } } }
+	patchingWindowList(first: 100) { totalCount edges { node { id } } }
+	tierList(first: 100) { totalCount edges { node { id } } }
+	workflowList(first: 100) { totalCount edges { node { id } } }
 }
 
 query get($id: GlobalID, $filters: SeparationPodFilter, $required: Boolean! = true) {
@@ -475,12 +483,12 @@ fragment VirtualHostFrag on VirtualHostNode {
   memorySizeGB
   antivirusType
   clusterType
-  localDiskList(first: 100) { edges { node {
+  localDiskList(first: 100) { totalCount edges { node {
     id
 	key
     sizeGB
   } } }
-  ipAddressList(first: 100) { edges { node {
+  ipAddressList(first: 100) { totalCount edges { node {
     id 
     ip 
     network { id }
@@ -493,7 +501,7 @@ fragment VirtualHostFrag on VirtualHostNode {
     ipv4Addresses { ip }
     ipv6Addresses { ip }
   }
-  tagList(first: 100) { edges { node {
+  tagList(first: 100) { totalCount edges { node {
     id
   	name
     content
