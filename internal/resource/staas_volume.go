@@ -105,7 +105,7 @@ func (r *staasVolumeResource) Schema(ctx context.Context, _ resource.SchemaReque
 				Computed: true,
 				Default:  int32default.StaticInt32(0),
 			},
-			"timeouts": timeoutAttribute(ctx, "20m", "15s", "20m", "20m"),
+			"timeouts": timeoutAttribute(ctx, defaultCreateTimeout, defaultReadTimeout, defaultUpdateTimeout, defaultDeleteTimeout),
 		},
 	}
 }
@@ -162,8 +162,13 @@ func (s *staasVolumeResourceModel) fromGQL(ctx context.Context, data *client.Sta
 			export.IPID = types.StringValue(visibilityGQL.ID)
 		case "SubnetNode":
 			export.SubnetID = types.StringValue(visibilityGQL.ID)
+		default:
+			continue
 		}
 		nfsExports = append(nfsExports, export)
+	}
+	if len(nfsExports) == 0 {
+		return diags
 	}
 	nfsExportsSet, diag := types.SetValueFrom(ctx, nfsExportObjectType, nfsExports)
 	diags.Append(diag...)
@@ -303,6 +308,8 @@ func (r *staasVolumeResource) Read(ctx context.Context, req resource.ReadRequest
 
 func (r *staasVolumeResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("deletion_primary_retention_days"), types.Int32Value(0))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("timeouts"), defaultTimeoutsValue(defaultCreateTimeout, defaultReadTimeout, defaultUpdateTimeout, defaultDeleteTimeout))...)
 }
 
 func (r *staasVolumeResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {

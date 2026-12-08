@@ -6,6 +6,8 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
@@ -147,8 +149,22 @@ func TestFromNICsGQL_ImportSeedsDefaultCreationFlags(t *testing.T) {
 	require.Equal(t, "net-1", nics[0].NetworkID.ValueString())
 	require.Equal(t, types.BoolValue(defaultAutoAssignIP), nics[0].AutoAssignIp,
 		"auto_assign_ip has no API equivalent; it must fall back to the schema default rather than null")
-	require.Equal(t, types.BoolValue(defaultUseAsDefaultGateway), nics[0].UseAsDefaultGateway,
-		"use_as_default_gateway has no API equivalent; it must fall back to the schema default rather than null")
+	require.Equal(t, types.BoolValue(true), nics[0].UseAsDefaultGateway,
+		"use_as_default_gateway must be derived from the NIC's defaultGwIp when there is no prior state")
+}
+
+func TestFromNICsGQL_ImportWithoutGatewayIsNotDefaultGateway(t *testing.T) {
+	data := mustVMGQL(t, vmGQLFixture)
+	data.NetworkInterfaceList[0].DefaultGatewayIP = ""
+
+	vm := vmResourceModel{NICS: emptyList(t, nicObjectType)}
+	diags := vm.fromNICsGQL(context.Background(), data.NetworkInterfaceList, data.IpAddressList.GetNodes())
+	require.False(t, diags.HasError(), diags)
+
+	var nics []nicModel
+	require.False(t, vm.NICS.ElementsAs(context.Background(), &nics, false).HasError())
+	require.Len(t, nics, 1)
+	require.Equal(t, types.BoolValue(false), nics[0].UseAsDefaultGateway)
 }
 
 func TestFromNICsGQL_PreservesMatchedNICExtras(t *testing.T) {
@@ -216,4 +232,15 @@ func TestImportState_SeedsUnrecoverableDefaults(t *testing.T) {
 	var allowRestart types.Bool
 	require.False(t, resp.State.GetAttribute(ctx, path.Root("allow_restart"), &allowRestart).HasError())
 	require.Equal(t, types.BoolValue(defaultAllowRestart), allowRestart)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data": {"data": ` + vmGQLFixture + `}}`))
+	}))
+	defer server.Close()
+
+	r.client = client.New(server.URL, "dummy-token", false, false)
+	readResp := &resource.ReadResponse{State: resp.State}
+	r.Read(ctx, resource.ReadRequest{State: resp.State}, readResp)
+	require.False(t, readResp.Diagnostics.HasError(), readResp.Diagnostics)
 }

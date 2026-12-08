@@ -37,7 +37,7 @@ Use this resource to manage OCP VirtualHost.
 - `cluster_type` (String) Allowed values: `PRIMARY` & `SECONDARY`. Defaults to `PRIMARY`
 - `cores_per_socket` (Number)
 - `disks` (Attributes List) (see [below for nested schema](#nestedatt--disks))
-- `join_to_domain` (Boolean) Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.
+- `join_to_domain` (Boolean) Only used when the VM is created: join the VM to its domain. Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.
 - `nics` (Attributes List) (see [below for nested schema](#nestedatt--nics))
 - `os_disk_size_gb` (Number)
 - `tag_ids` (Set of String)
@@ -57,8 +57,8 @@ Required:
 
 Optional:
 
-- `allocation_unit_size` (Number) Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.
-- `win_disk_letter` (String) Not readable via the OCP API; unset on import.
+- `allocation_unit_size` (Number) Only used when the disk is created (NTFS allocation unit size, Windows only). Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.
+- `win_disk_letter` (String) Only used when the disk is created (drive letter, Windows only). Not readable via the OCP API; unset on import. Changing it later does not recreate the VM.
 
 Read-Only:
 
@@ -74,9 +74,9 @@ Required:
 
 Optional:
 
-- `auto_assign_ip` (Boolean) Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.
+- `auto_assign_ip` (Boolean) Only used when the VM is created: assign a free IP automatically instead of using `ipv4`. Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.
 - `ipv4` (Attributes List) (see [below for nested schema](#nestedatt--nics--ipv4))
-- `use_as_default_gateway` (Boolean) Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.
+- `use_as_default_gateway` (Boolean) Only used when the VM is created: use this NIC as the VM's default gateway. On import it is derived from whether the NIC reports a gateway IP (`default_gateway_ip`). Changing it later does not recreate the VM.
 
 Read-Only:
 

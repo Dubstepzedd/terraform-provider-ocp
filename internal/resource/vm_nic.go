@@ -21,11 +21,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-// These mirror the schema Defaults below. They're reused when reconstructing a
-// NIC that has no matching prior state entry (e.g. on import), since neither
-// attribute has an API equivalent to read back - both only describe how the NIC
-// was configured at creation time (auto-assigning an IP, using it as the
-// default gateway).
+// These mirror the schema Defaults below. defaultAutoAssignIP is also reused
+// when reconstructing a NIC that has no matching prior state entry (e.g. on
+// import), since it has no API equivalent to read back - it only describes how
+// the NIC was configured at creation time (auto-assigning an IP).
 const (
 	defaultAutoAssignIP        = true
 	defaultUseAsDefaultGateway = false
@@ -34,10 +33,14 @@ const (
 func nicsAttribute() schema.ListNestedAttribute {
 	// TODO: Make this into Map with Label key?
 	return schema.ListNestedAttribute{
-		Optional:      true,
-		Computed:      true,
-		Default:       listdefault.StaticValue(types.ListValueMust(nicObjectType, []attr.Value{})),
-		PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
+		Optional: true,
+		Computed: true,
+		Default:  listdefault.StaticValue(types.ListValueMust(nicObjectType, []attr.Value{})),
+		PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplaceIf(
+			replaceWhenElementCountChanges,
+			"Terraform will destroy and recreate the resource if the number of NICs changes.",
+			"Terraform will destroy and recreate the resource if the number of NICs changes.",
+		)},
 		NestedObject: schema.NestedAttributeObject{
 			Attributes: map[string]schema.Attribute{
 				"id": schema.StringAttribute{
@@ -63,7 +66,8 @@ func nicsAttribute() schema.ListNestedAttribute {
 					NestedObject: schema.NestedAttributeObject{
 						Attributes: map[string]schema.Attribute{
 							"id": schema.StringAttribute{
-								Computed: true,
+								Computed:      true,
+								PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 							},
 							"ip": schema.StringAttribute{
 								Computed: true,
@@ -78,18 +82,20 @@ func nicsAttribute() schema.ListNestedAttribute {
 					PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace(), setplanmodifier.UseStateForUnknown()},
 				},
 				"auto_assign_ip": schema.BoolAttribute{
-					Description:   "Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.",
+					Description: "Only used when the VM is created: assign a free IP automatically instead of using `ipv4`." +
+						" Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.",
 					Optional:      true,
 					Computed:      true,
 					Default:       booldefault.StaticBool(defaultAutoAssignIP),
-					PlanModifiers: []planmodifier.Bool{boolplanmodifier.RequiresReplace(), boolplanmodifier.UseStateForUnknown()},
+					PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 				},
 				"use_as_default_gateway": schema.BoolAttribute{
-					Description:   "Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.",
+					Description: "Only used when the VM is created: use this NIC as the VM's default gateway." +
+						" On import it is derived from whether the NIC reports a gateway IP (`default_gateway_ip`). Changing it later does not recreate the VM.",
 					Optional:      true,
 					Computed:      true,
 					Default:       booldefault.StaticBool(defaultUseAsDefaultGateway),
-					PlanModifiers: []planmodifier.Bool{boolplanmodifier.RequiresReplace(), boolplanmodifier.UseStateForUnknown()},
+					PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 				},
 			},
 		},
@@ -188,13 +194,14 @@ func (vm *vmResourceModel) fromNICsGQL(ctx context.Context, data []client.NICGQL
 		}
 		if nic == nil {
 			// No prior state to preserve _wo arguments from (e.g. this is an
-			// import). Neither field is readable from the API, so fall back to
-			// the schema defaults rather than leaving them null - that keeps a
-			// plan matching the common/default config a no-op instead of an
-			// unconditional forced replace.
+			// import). auto_assign_ip is not readable from the API, so fall back
+			// to the schema default rather than leaving it null - that keeps a
+			// plan matching the common/default config a no-op. use_as_default_gateway
+			// is derived from the NIC's gateway IP, which the API reports only on the
+			// NIC that carries the default gateway.
 			nic = &nicModel{
 				AutoAssignIp:        types.BoolValue(defaultAutoAssignIP),
-				UseAsDefaultGateway: types.BoolValue(defaultUseAsDefaultGateway),
+				UseAsDefaultGateway: types.BoolValue(nicGQL.DefaultGatewayIP != ""),
 			}
 		}
 		diags.Append(nic.intoModel(ctx, &nicGQL, data_ips)...)

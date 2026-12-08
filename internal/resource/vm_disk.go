@@ -34,10 +34,14 @@ const defaultAllocationUnitSize int32 = 16384
 func disksAttribute() schema.ListNestedAttribute {
 	// TODO: Make this into Map with Label key?
 	return schema.ListNestedAttribute{
-		Optional:      true,
-		Computed:      true,
-		Default:       listdefault.StaticValue(types.ListValueMust(diskObjectType, []attr.Value{})),
-		PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplace()},
+		Optional: true,
+		Computed: true,
+		Default:  listdefault.StaticValue(types.ListValueMust(diskObjectType, []attr.Value{})),
+		PlanModifiers: []planmodifier.List{listplanmodifier.RequiresReplaceIf(
+			replaceWhenElementCountChanges,
+			"Terraform will destroy and recreate the resource if the number of disks changes.",
+			"Terraform will destroy and recreate the resource if the number of disks changes.",
+		)},
 		NestedObject: schema.NestedAttributeObject{
 			Attributes: map[string]schema.Attribute{
 				"id": schema.StringAttribute{
@@ -45,20 +49,21 @@ func disksAttribute() schema.ListNestedAttribute {
 					PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				},
 				"size_gb": schema.Int32Attribute{
-					Required: true,
-				},
-				"allocation_unit_size": schema.Int32Attribute{
-					Description:   "Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.",
-					Optional:      true,
-					Computed:      true,
-					Default:       int32default.StaticInt32(defaultAllocationUnitSize),
+					Required:      true,
 					PlanModifiers: []planmodifier.Int32{int32planmodifier.RequiresReplace()},
 				},
+				"allocation_unit_size": schema.Int32Attribute{
+					Description: "Only used when the disk is created (NTFS allocation unit size, Windows only)." +
+						" Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.",
+					Optional: true,
+					Computed: true,
+					Default:  int32default.StaticInt32(defaultAllocationUnitSize),
+				},
 				"win_disk_letter": schema.StringAttribute{
-					Description:   "Not readable via the OCP API; unset on import.",
-					Optional:      true,
-					PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
-					Validators:    []validator.String{stringvalidator.LengthAtMost(1)},
+					Description: "Only used when the disk is created (drive letter, Windows only)." +
+						" Not readable via the OCP API; unset on import. Changing it later does not recreate the VM.",
+					Optional:   true,
+					Validators: []validator.String{stringvalidator.LengthAtMost(1)},
 				},
 			},
 		},
@@ -79,6 +84,10 @@ type diskModel struct {
 	SizeGB             types.Int32  `tfsdk:"size_gb"`
 	AllocationUnitSize types.Int32  `tfsdk:"allocation_unit_size"`
 	WinDiskLetter      types.String `tfsdk:"win_disk_letter"`
+}
+
+func valueChanged(plan, state attr.Value) bool {
+	return !plan.IsUnknown() && !plan.Equal(state)
 }
 
 // findOSDisk returns the OS disk entry from a VM's localDiskList, or nil if
@@ -135,10 +144,10 @@ func (vm *vmResourceModel) fromDisksGQL(ctx context.Context, data []*client.Disk
 			// No prior state to preserve _wo arguments from (e.g. this is an
 			// import). allocation_unit_size has no API equivalent, so fall back
 			// to the schema default rather than leaving it null - that keeps a
-			// plan matching the common/default config a no-op instead of an
-			// unconditional forced replace. win_disk_letter has no default and
-			// is left unset; a config specifying it post-import will show an
-			// honest, unavoidable diff.
+			// plan matching the common/default config a no-op instead of a
+			// diff. win_disk_letter has no default and is left unset; a config
+			// specifying it post-import shows a change and a plan warning, but
+			// does not force a replace.
 			disk = &diskModel{AllocationUnitSize: types.Int32Value(defaultAllocationUnitSize)}
 		}
 		diags.Append(disk.intoModel(ctx, diskGQL)...)
