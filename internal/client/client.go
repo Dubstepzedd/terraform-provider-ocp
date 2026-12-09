@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -282,6 +283,66 @@ query task($id: GlobalID!) {
   }
 }`
 
+const taskLogQuery = `
+query taskLog($id: GlobalID!) {
+  taskExecution(id: $id) {
+    taskLogList(first: 100) { edges { node { createdAt severity log } } }
+  }
+}`
+
+const (
+	maxTaskLogLines   = 3
+	maxTaskLogChars   = 300
+	taskLogLookupTime = 30 * time.Second
+)
+
+func (c *OCPClient) withTaskLog(ctx context.Context, taskID string, outcomeErr error) error {
+	ctx, cancel := context.WithTimeout(ctx, taskLogLookupTime)
+	defer cancel()
+
+	var res struct {
+		TaskExecution struct {
+			TaskLogList struct {
+				Edges []struct {
+					Node struct {
+						CreatedAt string
+						Severity  string
+						Log       string
+					}
+				}
+			}
+		}
+	}
+	if err := c.Do(ctx, GQLRequest{Query: taskLogQuery, Variables: map[string]interface{}{"id": taskID}}, &res); err != nil {
+		return outcomeErr
+	}
+
+	type entry struct{ createdAt, log string }
+	var entries []entry
+	for _, edge := range res.TaskExecution.TaskLogList.Edges {
+		if edge.Node.Severity == "ERROR" || edge.Node.Severity == "CRITICAL" {
+			entries = append(entries, entry{edge.Node.CreatedAt, edge.Node.Log})
+		}
+	}
+	if len(entries) == 0 {
+		return outcomeErr
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].createdAt > entries[j].createdAt })
+	if len(entries) > maxTaskLogLines {
+		entries = entries[:maxTaskLogLines]
+	}
+
+	var b strings.Builder
+	for _, e := range entries {
+		line := e.log
+		if runes := []rune(line); len(runes) > maxTaskLogChars {
+			line = string(runes[:maxTaskLogChars]) + "..."
+		}
+		fmt.Fprintf(&b, "\n  %s %s", e.createdAt, line)
+	}
+	return fmt.Errorf("%w\nlatest task log errors:%s", outcomeErr, b.String())
+}
+
 func TaskOutcome(taskID, state, step string) (bool, error) {
 	detail := ""
 	if step != "" {
@@ -331,7 +392,10 @@ func (c *OCPClient) AwaitTask(ctx context.Context, taskID string, opts ...*DoOpt
 		case err == nil:
 			failures = 0
 			if done, outcomeErr := TaskOutcome(taskID, res.TaskExecution.State, res.TaskExecution.Step); done {
-				return outcomeErr
+				if outcomeErr != nil {
+					return c.withTaskLog(ctx, taskID, outcomeErr)
+				}
+				return nil
 			}
 		case isTransient(err):
 			failures++
