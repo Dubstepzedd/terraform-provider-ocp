@@ -44,6 +44,16 @@ func (d *projectDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				Computed:    true,
 				Description: "IDs of the networks allowed by the project's separation pod.",
 			},
+			"domain_ids": schema.SetAttribute{
+				ElementType: types.StringType,
+				Computed:    true,
+				Description: "IDs of the domains allowed by the project's separation pod.",
+			},
+			"tier_ids": schema.SetAttribute{
+				ElementType: types.StringType,
+				Computed:    true,
+				Description: "IDs of the tiers allowed by the project's separation pod.",
+			},
 		},
 	}
 }
@@ -55,6 +65,8 @@ type projectDataSourceModel struct {
 	SeparationPodID types.String `tfsdk:"separation_pod_id"`
 	Note            types.String `tfsdk:"note"`
 	NetworkIDs      types.Set    `tfsdk:"network_ids"`
+	DomainIDs       types.Set    `tfsdk:"domain_ids"`
+	TierIDs         types.Set    `tfsdk:"tier_ids"`
 }
 
 const projectDataSourceQuery = `
@@ -66,7 +78,9 @@ query get($id: GlobalID, $filters: ProjectFilter, $required: Boolean! = true) {
     customer { id }
     separationPod {
       id
-      networkList(first: 100) { edges { node { id } } }
+      networkList(first: 100) { totalCount edges { node { id } } }
+      domainList(first: 100) { totalCount edges { node { id } } }
+      tierList(first: 100) { totalCount edges { node { id } } }
     }
   }
 }
@@ -104,6 +118,8 @@ func (d *projectDataSource) Read(ctx context.Context, req datasource.ReadRequest
 			SeparationPod struct {
 				ID       string
 				Networks client.ConnectionNodeGQL `json:"networkList"`
+				Domains  client.ConnectionNodeGQL `json:"domainList"`
+				Tiers    client.ConnectionNodeGQL `json:"tierList"`
 			}
 		}
 	}
@@ -123,6 +139,8 @@ func (d *projectDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	data.SeparationPodID = types.StringValue(res.Data.SeparationPod.ID)
 	data.Note = types.StringValue(res.Data.Note)
 	data.NetworkIDs = utils.GetTFSetFromGQLConnection(ctx, res.Data.SeparationPod.Networks, &resp.Diagnostics)
+	data.DomainIDs = utils.GetTFSetFromGQLConnection(ctx, res.Data.SeparationPod.Domains, &resp.Diagnostics)
+	data.TierIDs = utils.GetTFSetFromGQLConnection(ctx, res.Data.SeparationPod.Tiers, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

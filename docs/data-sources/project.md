@@ -22,7 +22,9 @@ Looks up an existing project by `id` or `name`. Set `customer_id` as well when t
 
 ### Read-Only
 
+- `domain_ids` (Set of String) IDs of the domains allowed by the project's separation pod.
 - `id` (String) The ID of this resource.
 - `network_ids` (Set of String) IDs of the networks allowed by the project's separation pod.
 - `note` (String)
 - `separation_pod_id` (String)
+- `tier_ids` (Set of String) IDs of the tiers allowed by the project's separation pod.
