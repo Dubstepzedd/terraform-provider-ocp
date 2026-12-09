@@ -68,6 +68,10 @@ query get($id: GlobalID, $filters: DataProtectionPolicyFilter, $required: Boolea
   	id
 	customer { id } 
 	note
+	isImmutable
+	primarySnapshotCount
+	secondaryBackupCount
+	archiveCount
   }
 }
 `
@@ -106,8 +110,12 @@ func (d *dppDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 		Data struct {
 			client.NodeGQL
 
-			Note     string         `json:"name"`
-			Customer client.NodeGQL `json:"customer"`
+			Note                 string         `json:"note"`
+			Customer             client.NodeGQL `json:"customer"`
+			IsImmutable          bool           `json:"isImmutable"`
+			PrimarySnapshotCount int32          `json:"primarySnapshotCount"`
+			SecondaryBackupCount int32          `json:"secondaryBackupCount"`
+			ArchiveCount         int32          `json:"archiveCount"`
 		}
 	}
 	if err := d.client.Do(
@@ -123,6 +131,10 @@ func (d *dppDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 	data.ID = types.StringValue(result.Data.ID)
 	data.Note = types.StringValue(result.Data.Note)
 	data.CustomerID = types.StringValue(result.Data.Customer.ID)
+	data.IsImmutable = types.BoolValue(result.Data.IsImmutable)
+	data.PrimarySnapshotCount = types.Int32Value(result.Data.PrimarySnapshotCount)
+	data.SecondaryBackupCount = types.Int32Value(result.Data.SecondaryBackupCount)
+	data.ArchiveCount = types.Int32Value(result.Data.ArchiveCount)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
