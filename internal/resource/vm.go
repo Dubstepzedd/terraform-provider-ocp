@@ -155,6 +155,8 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 			"disks": disksAttribute(),
 			"nics":  nicsAttribute(),
 
+			"workflows": workflowsAttribute(),
+
 			"creation_task_id": schema.StringAttribute{
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
@@ -203,6 +205,8 @@ type vmResourceModel struct {
 	Tags  types.Set  `tfsdk:"tag_ids"`
 	Disks types.List `tfsdk:"disks"`
 	NICS  types.List `tfsdk:"nics"`
+
+	Workflows types.List `tfsdk:"workflows"`
 
 	CreationTaskID    types.String  `tfsdk:"creation_task_id"`
 	AwaitDeletionTask types.Bool    `tfsdk:"await_deletion_task"`
@@ -332,6 +336,9 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 			})
 		}
 		input["localDiskList"] = disksInput
+	}
+	if len(data.Workflows.Elements()) > 0 {
+		input["workflowListV2"] = workflowsInput(ctx, data.Workflows, &resp.Diagnostics)
 	}
 
 	if resp.Diagnostics.HasError() {
@@ -498,6 +505,7 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 	}
 
 	if !needsRefresh {
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		return
 	}
 	var res struct{ Data client.VMGQL }

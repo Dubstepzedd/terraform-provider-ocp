@@ -42,6 +42,7 @@ Use this resource to manage OCP VirtualHost.
 - `os_disk_size_gb` (Number)
 - `tag_ids` (Set of String)
 - `timeouts` (Attributes) (see [below for nested schema](#nestedatt--timeouts))
+- `workflows` (Attributes List) Workflows to run on the VM when it is created. Only used at creation and never read back from OCP: the value is kept as configured, importing a VM leaves it unset, and changing it later is recorded with a plan warning but does not change or recreate the VM. (see [below for nested schema](#nestedatt--workflows))
 
 ### Read-Only
 
@@ -107,3 +108,16 @@ Optional:
 - `delete` (String)
 - `read` (String)
 - `update` (String)
+
+
+<a id="nestedatt--workflows"></a>
+### Nested Schema for `workflows`
+
+Required:
+
+- `workflow_id` (String) ID of the workflow, for example from the `ocp_workflow` data source.
+
+Optional:
+
+- `can_fail` (Boolean) Whether the workflow is allowed to fail (OCP's `canFail`). Not sent if unset.
+- `params_json` (String) Parameters for the workflow as JSON, for example `jsonencode({ key = "value" })`. Not sent if unset.
