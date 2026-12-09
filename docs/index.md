@@ -46,7 +46,7 @@ resource "ocp_separation_pod" "main" {
   customer_id                = data.ocp_customer.ttt.id
   name                       = "terraform"
   os_distributions           = ["ROCKY", "REDHAT"]
-  domain_ids                 = [data.ocp_domain.main.id]
+  domain_ids                 = [data.ocp_domain.ttt.id]
   network_ids                = [data.ocp_network.prod.id, data.ocp_network.staas.id]
   tier_ids                   = [data.ocp_tier.bronze.id, data.ocp_tier.silver.id]
   data_protection_policy_ids = [data.ocp_data_protection_policy.no_backup.id]
@@ -60,7 +60,7 @@ resource "ocp_project" "main" {
 
 resource "ocp_vm" "one" {
   customer_id = data.ocp_customer.ttt.id
-  domain_id   = data.ocp_domain.main.id
+  domain_id   = data.ocp_domain.ttt.id
   project_id  = resource.ocp_project.main.id
   tier_id     = data.ocp_tier.bronze.id
 

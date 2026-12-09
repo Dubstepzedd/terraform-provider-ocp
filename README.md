@@ -21,7 +21,7 @@ Learn more in [documentation](https://registry.terraform.io/providers/Vivicta-SC
 terraform {
   required_providers {
     ocp = {
-      source = "hashicorp.com/Vivicta-SC/ocp"
+      source = "Vivicta-SC/ocp"
     }
   }
 }
