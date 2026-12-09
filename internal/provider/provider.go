@@ -126,6 +126,7 @@ func (p *ocpProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		ocpdatasource.NewTemplateDataSource,
 		ocpdatasource.NewTierDataSource,
 		ocpdatasource.NewVserverDataSource,
+		ocpdatasource.NewWorkflowDataSource,
 	}
 }
 func (p *ocpProvider) Resources(_ context.Context) []func() resource.Resource {
