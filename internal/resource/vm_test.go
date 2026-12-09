@@ -155,6 +155,7 @@ func TestVMCreate_SendsExplicitNICIPv4(t *testing.T) {
 	nicVal, diags := types.ObjectValue(nicObjectType.AttrTypes, map[string]attr.Value{
 		"id":                     types.StringNull(),
 		"network_id":             types.StringValue("net-123"),
+		"network_name":           types.StringNull(),
 		"default_gateway_ip":     types.StringNull(),
 		"label":                  types.StringNull(),
 		"ipv4":                   ipv4List,

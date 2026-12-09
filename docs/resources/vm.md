@@ -46,7 +46,12 @@ Use this resource to manage OCP VirtualHost.
 ### Read-Only
 
 - `creation_task_id` (String)
+- `customer_name` (String) Name of the customer, read from OCP.
+- `domain_name` (String) Name of the domain, read from OCP.
 - `id` (String) The ID of this resource.
+- `project_name` (String) Name of the project, read from OCP.
+- `template_name` (String) Name of the template, read from OCP.
+- `tier_name` (String) Name of the tier, read from OCP.
 
 <a id="nestedatt--disks"></a>
 ### Nested Schema for `disks`
@@ -84,6 +89,7 @@ Read-Only:
 - `id` (String)
 - `ipv6` (Set of String)
 - `label` (String)
+- `network_name` (String) Name of the network, read from OCP.
 
 <a id="nestedatt--nics--ipv4"></a>
 ### Nested Schema for `nics.ipv4`

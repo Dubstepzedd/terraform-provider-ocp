@@ -317,6 +317,11 @@ func (s *ConnectionGQL[T]) GetNodes() []T {
 	return nodes
 }
 
+type NamedNodeGQL struct {
+	ID   string
+	Name string
+}
+
 type ConnectionNodeGQL struct{ ConnectionGQL[*NodeGQL] }
 
 const ProjectQuery = `
@@ -461,12 +466,12 @@ type SeparationPodGQL struct {
 const VMQuery = `
 fragment VirtualHostFrag on VirtualHostNode {
   id
-  customer { id }
-  domain { id }
-  project { id }
-  template { id }
+  customer { id name }
+  domain { id name }
+  project { id name }
+  template { id name }
   dataProtectionPolicy { id }
-  tier { id }
+  tier { id name }
   hostname
   note
   region
@@ -489,7 +494,7 @@ fragment VirtualHostFrag on VirtualHostNode {
     id
     label
     defaultGwIp
-    network { id }
+    network { id name }
     ipv4Addresses { ip }
     ipv6Addresses { ip }
   }
@@ -551,7 +556,7 @@ type ConnectionDiskGQL struct{ ConnectionGQL[*DiskGQL] }
 type NICGQL struct {
 	NodeGQL // Does not really implement Node interface
 
-	Network          NodeGQL               `json:"network"`
+	Network          NamedNodeGQL          `json:"network"`
 	Label            string                `json:"label"`
 	DefaultGatewayIP string                `json:"defaultGwIp"`
 	IPv4Addresses    []struct{ IP string } `json:"ipv4Addresses"`
@@ -570,12 +575,12 @@ type ConnectionIPGQL struct{ ConnectionGQL[*VMIPGQL] }
 type VMGQL struct {
 	NodeGQL
 
-	Customer             struct{ ID string }
-	Domain               struct{ ID string }
-	Project              struct{ ID string }
-	Template             struct{ ID string }
+	Customer             NamedNodeGQL
+	Domain               NamedNodeGQL
+	Project              NamedNodeGQL
+	Template             NamedNodeGQL
 	DataProtectionPolicy struct{ ID string }
-	Tier                 struct{ ID string }
+	Tier                 NamedNodeGQL
 	Hostname             string
 	Note                 string
 	Region               string

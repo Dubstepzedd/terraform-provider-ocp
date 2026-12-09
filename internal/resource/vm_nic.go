@@ -48,6 +48,7 @@ func nicsAttribute() schema.ListNestedAttribute {
 					Required:      true,
 					PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				},
+				"network_name": resolvedNameAttribute("network"),
 				"label": schema.StringAttribute{
 					Computed:      true,
 					PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
@@ -107,6 +108,7 @@ var nicObjectType = types.ObjectType{
 	AttrTypes: map[string]attr.Type{
 		"id":                     types.StringType,
 		"network_id":             types.StringType,
+		"network_name":           types.StringType,
 		"default_gateway_ip":     types.StringType,
 		"label":                  types.StringType,
 		"ipv4":                   types.ListType{ElemType: ipv4ObjectType},
@@ -124,6 +126,7 @@ type ipv4Model struct {
 type nicModel struct {
 	ID                  types.String `tfsdk:"id"`
 	NetworkID           types.String `tfsdk:"network_id"`
+	NetworkName         types.String `tfsdk:"network_name"`
 	DefaultGatewayIP    types.String `tfsdk:"default_gateway_ip"`
 	Label               types.String `tfsdk:"label"`
 	IPv4                types.List   `tfsdk:"ipv4"`
@@ -137,6 +140,7 @@ func (nic *nicModel) intoModel(ctx context.Context, data *client.NICGQL, data_ip
 
 	nic.ID = types.StringValue(data.ID)
 	nic.NetworkID = types.StringValue(data.Network.ID)
+	nic.NetworkName = types.StringValue(data.Network.Name)
 	nic.Label = types.StringValue(data.Label)
 	nic.DefaultGatewayIP = types.StringValue(data.DefaultGatewayIP)
 

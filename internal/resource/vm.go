@@ -32,6 +32,7 @@ import (
 
 var _ resource.ResourceWithConfigure = &vmResource{}
 var _ resource.ResourceWithImportState = &vmResource{}
+var _ resource.ResourceWithModifyPlan = &vmResource{}
 
 // These attributes have no queryable equivalent on the OCP API - they only affect
 // how the VM is created (e.g. "join this VM to a domain during setup") and cannot
@@ -46,6 +47,14 @@ const (
 )
 
 func NewVMResource() resource.Resource { return &vmResource{} }
+
+func resolvedNameAttribute(what string) schema.StringAttribute {
+	return schema.StringAttribute{
+		Computed:      true,
+		Description:   "Name of the " + what + ", read from OCP.",
+		PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+	}
+}
 
 type vmResource struct{ client *client.OCPClient }
 
@@ -92,6 +101,12 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 				Required:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
+
+			"customer_name": resolvedNameAttribute("customer"),
+			"domain_name":   resolvedNameAttribute("domain"),
+			"project_name":  resolvedNameAttribute("project"),
+			"template_name": resolvedNameAttribute("template"),
+			"tier_name":     resolvedNameAttribute("tier"),
 
 			"hostname": schema.StringAttribute{
 				Required:      true,
@@ -189,6 +204,11 @@ type vmResourceModel struct {
 	DataProtectionPolicyID types.String `tfsdk:"data_protection_policy_id"`
 	ProjectID              types.String `tfsdk:"project_id"`
 	TierID                 types.String `tfsdk:"tier_id"`
+	CustomerName           types.String `tfsdk:"customer_name"`
+	DomainName             types.String `tfsdk:"domain_name"`
+	ProjectName            types.String `tfsdk:"project_name"`
+	TemplateName           types.String `tfsdk:"template_name"`
+	TierName               types.String `tfsdk:"tier_name"`
 	Hostname               types.String `tfsdk:"hostname"`
 	Note                   types.String `tfsdk:"note"`
 	Region                 types.String `tfsdk:"region"`
@@ -229,6 +249,11 @@ func (vm *vmResourceModel) intoModelWithoutCreationUnknown(_ context.Context, da
 	vm.ProjectID = types.StringValue(data.Project.ID)
 	vm.TemplateID = types.StringValue(data.Template.ID)
 	vm.TierID = types.StringValue(data.Tier.ID)
+	vm.CustomerName = types.StringValue(data.Customer.Name)
+	vm.DomainName = types.StringValue(data.Domain.Name)
+	vm.ProjectName = types.StringValue(data.Project.Name)
+	vm.TemplateName = types.StringValue(data.Template.Name)
+	vm.TierName = types.StringValue(data.Tier.Name)
 
 	// os_disk_size_gb has no dedicated API field, but the OS disk is one of the
 	// entries in localDiskList (identified by its well-known key). If it's ever
@@ -426,6 +451,13 @@ func (r *vmResource) ImportState(ctx context.Context, req resource.ImportStateRe
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("join_to_domain"), types.BoolValue(defaultJoinToDomain))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("await_deletion_task"), types.BoolValue(defaultAwaitDeletionTask))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("allow_restart"), types.BoolValue(defaultAllowRestart))...)
+}
+
+func (r *vmResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if r.client == nil || req.Plan.Raw.IsNull() {
+		return
+	}
+	resolvePlannedNames(ctx, r.client, req.State, &resp.Plan, &resp.Diagnostics)
 }
 
 func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {

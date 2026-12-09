@@ -37,12 +37,12 @@ func emptyList(t *testing.T, objType attr.Type) types.List {
 // disk, and one NIC. Used to simulate "get" responses across all tests below.
 const vmGQLFixture = `{
 	"id": "vh-1",
-	"customer": {"id": "cust-1"},
-	"domain": {"id": "dom-1"},
-	"project": {"id": "proj-1"},
-	"template": {"id": "tmpl-1"},
+	"customer": {"id": "cust-1", "name": "Customer One"},
+	"domain": {"id": "dom-1", "name": "one.example.local"},
+	"project": {"id": "proj-1", "name": "PROJECT_ONE"},
+	"template": {"id": "tmpl-1", "name": "template-one"},
 	"dataProtectionPolicy": {"id": "dpp-1"},
-	"tier": {"id": "tier-1"},
+	"tier": {"id": "tier-1", "name": "Bronze"},
 	"hostname": "host1",
 	"note": "note1",
 	"region": "SWEDEN",
@@ -56,7 +56,7 @@ const vmGQLFixture = `{
 		{"node": {"id": "disk-1", "key": 1, "sizeGB": 50}}
 	]},
 	"networkInterfaceList": [
-		{"id": "nic-1", "label": "eth0", "defaultGwIp": "10.0.0.1", "network": {"id": "net-1"},
+		{"id": "nic-1", "label": "eth0", "defaultGwIp": "10.0.0.1", "network": {"id": "net-1", "name": "NETWORK_ONE"},
 		 "ipv4Addresses": [{"IP": "10.0.0.5"}], "ipv6Addresses": []}
 	],
 	"tagList": {"edges": []},
