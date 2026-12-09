@@ -71,17 +71,20 @@ func TestVMSchema_ResolvedNamesStayKnownOnInPlaceUpdates(t *testing.T) {
 	}
 }
 
-func newNameLookupServer(t *testing.T, names map[string]string, fail bool) (*client.OCPClient, func() []map[string]interface{}) {
+func newNameLookupServer(t *testing.T, names map[string]string, fail bool) (*client.OCPClient, func() []map[string]interface{}, func() []string) {
 	t.Helper()
 	var mu sync.Mutex
 	var calls []map[string]interface{}
+	var queries []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			Query     string                 `json:"query"`
 			Variables map[string]interface{} `json:"variables"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		mu.Lock()
 		calls = append(calls, req.Variables)
+		queries = append(queries, req.Query)
 		mu.Unlock()
 		if fail {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"errors": []map[string]string{{"message": "boom"}}})
@@ -95,11 +98,16 @@ func newNameLookupServer(t *testing.T, names map[string]string, fail bool) (*cli
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": data})
 	}))
 	t.Cleanup(server.Close)
+	recordedQueries := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return queries
+	}
 	return client.New(server.URL, "token", true, false), func() []map[string]interface{} {
 		mu.Lock()
 		defer mu.Unlock()
 		return calls
-	}
+	}, recordedQueries
 }
 
 func modifyVMPlan(t *testing.T, c *client.OCPClient, prior *vmResourceModel, planned vmResourceModel) (*resource.ModifyPlanResponse, vmResourceModel) {
@@ -163,7 +171,7 @@ func vmWithNames(t *testing.T, tierID string, name func(id string) types.String,
 
 func TestVMModifyPlan_ResolvesNamesOfANewVMInOneRequest(t *testing.T) {
 	names := map[string]string{"c1": "Customer One", "d1": "one.example.local", "p1": "PROJECT_ONE", "tpl1": "template-one", "t1": "Bronze", "n1": "NETWORK_ONE", "n2": "NETWORK_TWO"}
-	c, calls := newNameLookupServer(t, names, false)
+	c, calls, queries := newNameLookupServer(t, names, false)
 	unknown := func(string) types.String { return types.StringUnknown() }
 
 	resp, planned := modifyVMPlan(t, c, nil, vmWithNames(t, "t1", unknown, "n1", "n2"))
@@ -179,11 +187,14 @@ func TestVMModifyPlan_ResolvesNamesOfANewVMInOneRequest(t *testing.T) {
 	require.Equal(t, "NETWORK_ONE", nics[0].NetworkName.ValueString())
 	require.Equal(t, "NETWORK_TWO", nics[1].NetworkName.ValueString())
 	require.Len(t, calls(), 1, "all names are looked up in one request")
+	for i, kind := range []string{"customer", "domain", "project", "template", "tier", "network", "network"} {
+		require.Contains(t, queries()[0], fmt.Sprintf("a%d: %s(id: $id%d)", i, kind, i), "each id is looked up as its own kind of object")
+	}
 }
 
 func TestVMModifyPlan_ReplacedIDGetsItsOwnNameAndOthersAreNotLookedUp(t *testing.T) {
 	known := map[string]string{"c1": "Customer One", "d1": "one.example.local", "p1": "PROJECT_ONE", "tpl1": "template-one", "t1": "Bronze", "n1": "NETWORK_ONE"}
-	c, calls := newNameLookupServer(t, map[string]string{"t2": "Gold"}, false)
+	c, calls, queries := newNameLookupServer(t, map[string]string{"t2": "Gold"}, false)
 	prior := vmWithNames(t, "t1", func(id string) types.String { return types.StringValue(known[id]) }, "n1")
 	carriedOver := func(id string) types.String {
 		if id == "t2" {
@@ -199,11 +210,12 @@ func TestVMModifyPlan_ReplacedIDGetsItsOwnNameAndOthersAreNotLookedUp(t *testing
 	require.Equal(t, "Customer One", planned.CustomerName.ValueString())
 	require.Len(t, calls(), 1)
 	require.Equal(t, map[string]interface{}{"id0": "t2"}, calls()[0], "only the changed id is looked up")
+	require.Contains(t, queries()[0], "a0: tier(id: $id0)")
 }
 
 func TestVMModifyPlan_FailedLookupDoesNotKeepAStaleName(t *testing.T) {
 	known := map[string]string{"c1": "Customer One", "d1": "one.example.local", "p1": "PROJECT_ONE", "tpl1": "template-one", "t1": "Bronze", "n1": "NETWORK_ONE"}
-	c, _ := newNameLookupServer(t, nil, true)
+	c, _, _ := newNameLookupServer(t, nil, true)
 	prior := vmWithNames(t, "t1", func(id string) types.String { return types.StringValue(known[id]) }, "n1")
 	carriedOver := func(id string) types.String {
 		if id == "t2" {
