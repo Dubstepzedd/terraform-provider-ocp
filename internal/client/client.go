@@ -169,6 +169,34 @@ func (c *OCPClient) Do(ctx context.Context, request GQLRequest, result interface
 	return nil
 }
 
+type NameLookup struct {
+	Kind string
+	ID   string
+}
+
+func (c *OCPClient) LookupNames(ctx context.Context, lookups []NameLookup) ([]string, error) {
+	variables := make(map[string]interface{}, len(lookups))
+	declarations := make([]string, 0, len(lookups))
+	fields := make([]string, 0, len(lookups))
+	for i, lookup := range lookups {
+		variable := fmt.Sprintf("id%d", i)
+		variables[variable] = lookup.ID
+		declarations = append(declarations, fmt.Sprintf("$%s: GlobalID", variable))
+		fields = append(fields, fmt.Sprintf("a%d: %s(id: $%s) { name }", i, lookup.Kind, variable))
+	}
+	query := fmt.Sprintf("query get(%s) { %s }", strings.Join(declarations, ", "), strings.Join(fields, " "))
+
+	var res map[string]struct{ Name string }
+	if err := c.Do(ctx, GQLRequest{Query: query, Variables: variables, Operation: "get"}, &res); err != nil {
+		return nil, err
+	}
+	names := make([]string, len(lookups))
+	for i := range lookups {
+		names[i] = res[fmt.Sprintf("a%d", i)].Name
+	}
+	return names, nil
+}
+
 type GQLMutationValidationErrors struct {
 	Typename string `json:"__typename"`
 	Message  string `json:"message"`

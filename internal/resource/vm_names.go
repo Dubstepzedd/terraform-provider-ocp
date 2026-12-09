@@ -6,7 +6,6 @@ package resource
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/utils"
@@ -17,33 +16,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-type nameLookup struct {
+type plannedName struct {
 	kind   string
 	id     string
 	target path.Path
-}
-
-func lookupNames(ctx context.Context, c *client.OCPClient, lookups []nameLookup) ([]string, error) {
-	variables := make(map[string]interface{}, len(lookups))
-	declarations := make([]string, 0, len(lookups))
-	fields := make([]string, 0, len(lookups))
-	for i, lookup := range lookups {
-		variable := fmt.Sprintf("id%d", i)
-		variables[variable] = lookup.id
-		declarations = append(declarations, fmt.Sprintf("$%s: GlobalID", variable))
-		fields = append(fields, fmt.Sprintf("a%d: %s(id: $%s) { name }", i, lookup.kind, variable))
-	}
-	query := fmt.Sprintf("query get(%s) { %s }", strings.Join(declarations, ", "), strings.Join(fields, " "))
-
-	var res map[string]struct{ Name string }
-	if err := c.Do(ctx, client.GQLRequest{Query: query, Variables: variables, Operation: "get"}, &res); err != nil {
-		return nil, err
-	}
-	names := make([]string, len(lookups))
-	for i := range lookups {
-		names[i] = res[fmt.Sprintf("a%d", i)].Name
-	}
-	return names, nil
 }
 
 func idChanged(planned types.String, prior types.String, hasPrior bool) bool {
@@ -53,7 +29,7 @@ func idChanged(planned types.String, prior types.String, hasPrior bool) bool {
 func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.State, plan *tfsdk.Plan, diags *diag.Diagnostics) {
 	hasPrior := !state.Raw.IsNull()
 
-	var lookups []nameLookup
+	var lookups []plannedName
 	for _, attribute := range []struct{ kind, id, name string }{
 		{"customer", "customer_id", "customer_name"},
 		{"domain", "domain_id", "domain_name"},
@@ -70,7 +46,7 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 			return
 		}
 		if idChanged(planned, prior, hasPrior) {
-			lookups = append(lookups, nameLookup{attribute.kind, planned.ValueString(), path.Root(attribute.name)})
+			lookups = append(lookups, plannedName{attribute.kind, planned.ValueString(), path.Root(attribute.name)})
 		}
 	}
 
@@ -97,7 +73,7 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 				prior = priorNIC[i].NetworkID
 			}
 			if idChanged(nic.NetworkID, prior, i < len(priorNIC)) {
-				lookups = append(lookups, nameLookup{"network", nic.NetworkID.ValueString(), path.Root("nics").AtListIndex(i).AtName("network_name")})
+				lookups = append(lookups, plannedName{"network", nic.NetworkID.ValueString(), path.Root("nics").AtListIndex(i).AtName("network_name")})
 			}
 		}
 	}
@@ -106,7 +82,11 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 		return
 	}
 
-	names, err := lookupNames(ctx, c, lookups)
+	requests := make([]client.NameLookup, len(lookups))
+	for i, lookup := range lookups {
+		requests[i] = client.NameLookup{Kind: lookup.kind, ID: lookup.id}
+	}
+	names, err := c.LookupNames(ctx, requests)
 	if err != nil {
 		diags.AddWarning("Could not resolve names for the plan", fmt.Sprintf("The names will be known after apply. %s", err))
 		names = make([]string, len(lookups))
