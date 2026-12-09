@@ -17,8 +17,7 @@ import (
 )
 
 type plannedName struct {
-	kind   string
-	id     string
+	client.NameLookup
 	target path.Path
 }
 
@@ -46,7 +45,7 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 			return
 		}
 		if idChanged(planned, prior, hasPrior) {
-			lookups = append(lookups, plannedName{attribute.kind, planned.ValueString(), path.Root(attribute.name)})
+			lookups = append(lookups, plannedName{client.NameLookup{Kind: attribute.kind, ID: planned.ValueString()}, path.Root(attribute.name)})
 		}
 	}
 
@@ -73,7 +72,7 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 				prior = priorNIC[i].NetworkID
 			}
 			if idChanged(nic.NetworkID, prior, i < len(priorNIC)) {
-				lookups = append(lookups, plannedName{"network", nic.NetworkID.ValueString(), path.Root("nics").AtListIndex(i).AtName("network_name")})
+				lookups = append(lookups, plannedName{client.NameLookup{Kind: "network", ID: nic.NetworkID.ValueString()}, path.Root("nics").AtListIndex(i).AtName("network_name")})
 			}
 		}
 	}
@@ -84,7 +83,7 @@ func resolvePlannedNames(ctx context.Context, c *client.OCPClient, state tfsdk.S
 
 	requests := make([]client.NameLookup, len(lookups))
 	for i, lookup := range lookups {
-		requests[i] = client.NameLookup{Kind: lookup.kind, ID: lookup.id}
+		requests[i] = lookup.NameLookup
 	}
 	names, err := c.LookupNames(ctx, requests)
 	if err != nil {
