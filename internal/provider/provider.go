@@ -122,9 +122,12 @@ func (p *ocpProvider) DataSources(_ context.Context) []func() datasource.DataSou
 		ocpdatasource.NewDataProtectionPolicyDataSource,
 		ocpdatasource.NewDomainDataSource,
 		ocpdatasource.NewNetworkDataSource,
+		ocpdatasource.NewSeparationPodDataSource,
 		ocpdatasource.NewTagDataSource,
 		ocpdatasource.NewTemplateDataSource,
 		ocpdatasource.NewTierDataSource,
+		ocpdatasource.NewVMDataSource,
+		ocpdatasource.NewVMsDataSource,
 		ocpdatasource.NewVserverDataSource,
 	}
 }
