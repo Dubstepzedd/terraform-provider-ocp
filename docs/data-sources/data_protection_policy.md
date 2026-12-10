@@ -26,4 +26,14 @@ Represents data protection configuration. Assignable to virtual machines and vol
 
 ### Read-Only
 
+- `archive_interval_minutes` (Number)
+- `custom_archive_retention_days` (Number)
+- `custom_geo_redundant_archive_retention_days` (Number)
+- `custom_primary_snapshot_retention_days` (Number)
+- `custom_secondary_backup_retention_days` (Number)
+- `datastore_suffix` (String)
+- `geo_redundant_archive_count` (Number)
+- `geo_redundant_archive_interval_minutes` (Number)
 - `id` (String) The ID of this resource.
+- `primary_snapshot_interval_minutes` (Number)
+- `secondary_backup_interval_minutes` (Number)

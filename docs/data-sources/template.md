@@ -22,3 +22,7 @@ description: |-
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+- `minimum_cpu_count` (Number)
+- `minimum_memory_size_mb` (Number)
+- `minimum_os_disk_size_gb` (Number)
+- `os_name` (String)

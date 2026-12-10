@@ -48,6 +48,17 @@ func (d *dppDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, re
 			"primary_snapshot_count": schema.Int32Attribute{Optional: true, Computed: true},
 			"secondary_backup_count": schema.Int32Attribute{Optional: true, Computed: true},
 			"archive_count":          schema.Int32Attribute{Optional: true, Computed: true},
+
+			"datastore_suffix":                            schema.StringAttribute{Computed: true},
+			"primary_snapshot_interval_minutes":           schema.Int32Attribute{Computed: true},
+			"secondary_backup_interval_minutes":           schema.Int32Attribute{Computed: true},
+			"archive_interval_minutes":                    schema.Int32Attribute{Computed: true},
+			"geo_redundant_archive_count":                 schema.Int32Attribute{Computed: true},
+			"geo_redundant_archive_interval_minutes":      schema.Int32Attribute{Computed: true},
+			"custom_primary_snapshot_retention_days":      schema.Int32Attribute{Computed: true},
+			"custom_secondary_backup_retention_days":      schema.Int32Attribute{Computed: true},
+			"custom_archive_retention_days":               schema.Int32Attribute{Computed: true},
+			"custom_geo_redundant_archive_retention_days": schema.Int32Attribute{Computed: true},
 		},
 	}
 }
@@ -60,6 +71,17 @@ type dppDataSourceModel struct {
 	PrimarySnapshotCount types.Int32  `tfsdk:"primary_snapshot_count"`
 	SecondaryBackupCount types.Int32  `tfsdk:"secondary_backup_count"`
 	ArchiveCount         types.Int32  `tfsdk:"archive_count"`
+
+	DatastoreSuffix                        types.String `tfsdk:"datastore_suffix"`
+	PrimarySnapshotIntervalMinutes         types.Int32  `tfsdk:"primary_snapshot_interval_minutes"`
+	SecondaryBackupIntervalMinutes         types.Int32  `tfsdk:"secondary_backup_interval_minutes"`
+	ArchiveIntervalMinutes                 types.Int32  `tfsdk:"archive_interval_minutes"`
+	GeoRedundantArchiveCount               types.Int32  `tfsdk:"geo_redundant_archive_count"`
+	GeoRedundantArchiveIntervalMinutes     types.Int32  `tfsdk:"geo_redundant_archive_interval_minutes"`
+	CustomPrimarySnapshotRetentionDays     types.Int32  `tfsdk:"custom_primary_snapshot_retention_days"`
+	CustomSecondaryBackupRetentionDays     types.Int32  `tfsdk:"custom_secondary_backup_retention_days"`
+	CustomArchiveRetentionDays             types.Int32  `tfsdk:"custom_archive_retention_days"`
+	CustomGeoRedundantArchiveRetentionDays types.Int32  `tfsdk:"custom_geo_redundant_archive_retention_days"`
 }
 
 const dppQuery = `
@@ -72,6 +94,16 @@ query get($id: GlobalID, $filters: DataProtectionPolicyFilter, $required: Boolea
 	primarySnapshotCount
 	secondaryBackupCount
 	archiveCount
+	datastoreSuffix
+	primarySnapshotIntervalMinutes
+	secondaryBackupIntervalMinutes
+	archiveIntervalMinutes
+	geoRedundantArchiveCount
+	geoRedundantArchiveIntervalMinutes
+	customPrimarySnapshotRetentionDays
+	customSecondaryBackupRetentionDays
+	customArchiveRetentionDays
+	customGeoRedundantArchiveRetentionDays
   }
 }
 `
@@ -116,6 +148,17 @@ func (d *dppDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 			PrimarySnapshotCount int32          `json:"primarySnapshotCount"`
 			SecondaryBackupCount int32          `json:"secondaryBackupCount"`
 			ArchiveCount         int32          `json:"archiveCount"`
+
+			DatastoreSuffix                        string `json:"datastoreSuffix"`
+			PrimarySnapshotIntervalMinutes         int32  `json:"primarySnapshotIntervalMinutes"`
+			SecondaryBackupIntervalMinutes         int32  `json:"secondaryBackupIntervalMinutes"`
+			ArchiveIntervalMinutes                 int32  `json:"archiveIntervalMinutes"`
+			GeoRedundantArchiveCount               int32  `json:"geoRedundantArchiveCount"`
+			GeoRedundantArchiveIntervalMinutes     int32  `json:"geoRedundantArchiveIntervalMinutes"`
+			CustomPrimarySnapshotRetentionDays     *int32 `json:"customPrimarySnapshotRetentionDays"`
+			CustomSecondaryBackupRetentionDays     *int32 `json:"customSecondaryBackupRetentionDays"`
+			CustomArchiveRetentionDays             *int32 `json:"customArchiveRetentionDays"`
+			CustomGeoRedundantArchiveRetentionDays *int32 `json:"customGeoRedundantArchiveRetentionDays"`
 		}
 	}
 	if err := d.client.Do(
@@ -135,6 +178,16 @@ func (d *dppDataSource) Read(ctx context.Context, req datasource.ReadRequest, re
 	data.PrimarySnapshotCount = types.Int32Value(result.Data.PrimarySnapshotCount)
 	data.SecondaryBackupCount = types.Int32Value(result.Data.SecondaryBackupCount)
 	data.ArchiveCount = types.Int32Value(result.Data.ArchiveCount)
+	data.DatastoreSuffix = types.StringValue(result.Data.DatastoreSuffix)
+	data.PrimarySnapshotIntervalMinutes = types.Int32Value(result.Data.PrimarySnapshotIntervalMinutes)
+	data.SecondaryBackupIntervalMinutes = types.Int32Value(result.Data.SecondaryBackupIntervalMinutes)
+	data.ArchiveIntervalMinutes = types.Int32Value(result.Data.ArchiveIntervalMinutes)
+	data.GeoRedundantArchiveCount = types.Int32Value(result.Data.GeoRedundantArchiveCount)
+	data.GeoRedundantArchiveIntervalMinutes = types.Int32Value(result.Data.GeoRedundantArchiveIntervalMinutes)
+	data.CustomPrimarySnapshotRetentionDays = types.Int32PointerValue(result.Data.CustomPrimarySnapshotRetentionDays)
+	data.CustomSecondaryBackupRetentionDays = types.Int32PointerValue(result.Data.CustomSecondaryBackupRetentionDays)
+	data.CustomArchiveRetentionDays = types.Int32PointerValue(result.Data.CustomArchiveRetentionDays)
+	data.CustomGeoRedundantArchiveRetentionDays = types.Int32PointerValue(result.Data.CustomGeoRedundantArchiveRetentionDays)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

@@ -25,3 +25,16 @@ description: |-
 
 - `id` (String) The ID of this resource.
 - `primary_subnet_id` (String)
+- `state` (String)
+- `subnets` (Attributes List) (see [below for nested schema](#nestedatt--subnets))
+- `type` (String)
+
+<a id="nestedatt--subnets"></a>
+### Nested Schema for `subnets`
+
+Read-Only:
+
+- `gateway` (String)
+- `id` (String)
+- `ip` (String)
+- `prefix_length` (Number)

@@ -10,6 +10,7 @@ import (
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/utils"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -44,6 +45,19 @@ func (d *networkDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				Validators:  []validator.String{stringvalidator.OneOf("SWEDEN", "NORWAY", "FINLAND")},
 			},
 			"primary_subnet_id": schema.StringAttribute{Computed: true},
+			"type":              schema.StringAttribute{Computed: true},
+			"state":             schema.StringAttribute{Computed: true},
+			"subnets": schema.ListNestedAttribute{
+				Computed: true,
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"id":            schema.StringAttribute{Computed: true},
+						"ip":            schema.StringAttribute{Computed: true},
+						"prefix_length": schema.Int32Attribute{Computed: true},
+						"gateway":       schema.StringAttribute{Computed: true},
+					},
+				},
+			},
 		},
 	}
 }
@@ -54,7 +68,24 @@ type networkDataSourceModel struct {
 	Region          types.String `tfsdk:"region"`
 	CustomerID      types.String `tfsdk:"customer_id"`
 	PrimarySubnetID types.String `tfsdk:"primary_subnet_id"`
+	Type            types.String `tfsdk:"type"`
+	State           types.String `tfsdk:"state"`
+	Subnets         types.List   `tfsdk:"subnets"`
 }
+
+type networkSubnetModel struct {
+	ID           types.String `tfsdk:"id"`
+	IP           types.String `tfsdk:"ip"`
+	PrefixLength types.Int32  `tfsdk:"prefix_length"`
+	Gateway      types.String `tfsdk:"gateway"`
+}
+
+var networkSubnetObjectType = types.ObjectType{AttrTypes: map[string]attr.Type{
+	"id":            types.StringType,
+	"ip":            types.StringType,
+	"prefix_length": types.Int32Type,
+	"gateway":       types.StringType,
+}}
 
 const networkQuery = `
 query get($id: GlobalID, $filters: NetworkFilter, $required: Boolean! = true) {
@@ -66,6 +97,8 @@ query get($id: GlobalID, $filters: NetworkFilter, $required: Boolean! = true) {
     core { region }
     solutionType
     primarySubnet { id }
+    state
+    subnetList(first: 100) { edges { node { id ip prefixlen gw } } }
   }
 }
 `
@@ -98,6 +131,19 @@ func (d *networkDataSource) Read(ctx context.Context, req datasource.ReadRequest
 			Customer      client.NodeGQL
 			PrimarySubnet client.NodeGQL
 			Core          struct{ Region string }
+			Type          string
+			State         string
+			SubnetList    struct {
+				Edges []struct {
+					Node struct {
+						client.NodeGQL
+
+						IP        string  `json:"ip"`
+						Prefixlen int32   `json:"prefixlen"`
+						Gw        *string `json:"gw"`
+					} `json:"node"`
+				} `json:"edges"`
+			}
 		}
 	}
 
@@ -116,6 +162,29 @@ func (d *networkDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	data.Region = types.StringValue(result.Data.Core.Region)
 	data.CustomerID = types.StringValue(result.Data.Customer.ID)
 	data.PrimarySubnetID = types.StringValue(result.Data.PrimarySubnet.ID)
+	data.Type = types.StringValue(result.Data.Type)
+	data.State = types.StringValue(result.Data.State)
+
+	if len(result.Data.SubnetList.Edges) >= 100 {
+		resp.Diagnostics.AddError("Client Error", "The network has 100 or more subnets, which is more than can be read at once")
+		return
+	}
+
+	subnets := make([]networkSubnetModel, 0, len(result.Data.SubnetList.Edges))
+	for _, edge := range result.Data.SubnetList.Edges {
+		subnets = append(subnets, networkSubnetModel{
+			ID:           types.StringValue(edge.Node.ID),
+			IP:           types.StringValue(edge.Node.IP),
+			PrefixLength: types.Int32Value(edge.Node.Prefixlen),
+			Gateway:      types.StringPointerValue(edge.Node.Gw),
+		})
+	}
+	subnetList, diags := types.ListValueFrom(ctx, networkSubnetObjectType, subnets)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	data.Subnets = subnetList
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

@@ -32,20 +32,28 @@ func (d *templateDataSource) Configure(_ context.Context, req datasource.Configu
 func (d *templateDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Attributes: map[string]schema.Attribute{
-			"id":   schema.StringAttribute{Optional: true, Computed: true},
-			"name": schema.StringAttribute{Optional: true, Computed: true},
+			"id":                      schema.StringAttribute{Optional: true, Computed: true},
+			"name":                    schema.StringAttribute{Optional: true, Computed: true},
+			"minimum_os_disk_size_gb": schema.Int32Attribute{Computed: true},
+			"minimum_cpu_count":       schema.Int32Attribute{Computed: true},
+			"minimum_memory_size_mb":  schema.Int32Attribute{Computed: true},
+			"os_name":                 schema.StringAttribute{Computed: true},
 		},
 	}
 }
 
 type templateDataSourceModel struct {
-	ID   types.String `tfsdk:"id"`
-	Name types.String `tfsdk:"name"`
+	ID                  types.String `tfsdk:"id"`
+	Name                types.String `tfsdk:"name"`
+	MinimumOSDiskSizeGB types.Int32  `tfsdk:"minimum_os_disk_size_gb"`
+	MinimumCPUCount     types.Int32  `tfsdk:"minimum_cpu_count"`
+	MinimumMemorySizeMB types.Int32  `tfsdk:"minimum_memory_size_mb"`
+	OSName              types.String `tfsdk:"os_name"`
 }
 
 const templateQuery = `
 query get($id: GlobalID, $filters: TemplateFilter, $required: Boolean! = true) {
-  data: template(id: $id, filters: $filters, required: $required) { id name }
+  data: template(id: $id, filters: $filters, required: $required) { id name minimumOsDiskSizeGB minimumCpuCount minimumMemorySizeMB os { name } }
 }
 `
 
@@ -67,7 +75,13 @@ func (d *templateDataSource) Read(ctx context.Context, req datasource.ReadReques
 	var res struct {
 		Data struct {
 			client.NodeGQL
-			Name string `json:"name"`
+			Name                string `json:"name"`
+			MinimumOSDiskSizeGB int32  `json:"minimumOsDiskSizeGB"`
+			MinimumCPUCount     int32  `json:"minimumCpuCount"`
+			MinimumMemorySizeMB int32  `json:"minimumMemorySizeMB"`
+			OS                  struct {
+				Name string `json:"name"`
+			} `json:"os"`
 		}
 	}
 	if err := d.client.Do(
@@ -82,6 +96,10 @@ func (d *templateDataSource) Read(ctx context.Context, req datasource.ReadReques
 
 	data.ID = types.StringValue(res.Data.ID)
 	data.Name = types.StringValue(res.Data.Name)
+	data.MinimumOSDiskSizeGB = types.Int32Value(res.Data.MinimumOSDiskSizeGB)
+	data.MinimumCPUCount = types.Int32Value(res.Data.MinimumCPUCount)
+	data.MinimumMemorySizeMB = types.Int32Value(res.Data.MinimumMemorySizeMB)
+	data.OSName = types.StringValue(res.Data.OS.Name)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

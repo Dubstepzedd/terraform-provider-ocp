@@ -28,6 +28,17 @@ func TestDataProtectionPolicyDataSource_ReturnsWhatTheAPIReports(t *testing.T) {
 			"primarySnapshotCount": 96,
 			"secondaryBackupCount": 14,
 			"archiveCount":         0,
+
+			"datastoreSuffix":                        "example",
+			"primarySnapshotIntervalMinutes":         30,
+			"secondaryBackupIntervalMinutes":         1440,
+			"archiveIntervalMinutes":                 10080,
+			"geoRedundantArchiveCount":               3,
+			"geoRedundantArchiveIntervalMinutes":     43200,
+			"customPrimarySnapshotRetentionDays":     5,
+			"customSecondaryBackupRetentionDays":     14,
+			"customArchiveRetentionDays":             90,
+			"customGeoRedundantArchiveRetentionDays": 365,
 		}}})
 	}))
 	defer server.Close()
@@ -50,6 +61,17 @@ func TestDataProtectionPolicyDataSource_ReturnsWhatTheAPIReports(t *testing.T) {
 			"primary_snapshot_count": tftypes.NewValue(tftypes.Number, 96),
 			"secondary_backup_count": null(tftypes.Number),
 			"archive_count":          null(tftypes.Number),
+
+			"datastore_suffix":                            null(tftypes.String),
+			"primary_snapshot_interval_minutes":           null(tftypes.Number),
+			"secondary_backup_interval_minutes":           null(tftypes.Number),
+			"archive_interval_minutes":                    null(tftypes.Number),
+			"geo_redundant_archive_count":                 null(tftypes.Number),
+			"geo_redundant_archive_interval_minutes":      null(tftypes.Number),
+			"custom_primary_snapshot_retention_days":      null(tftypes.Number),
+			"custom_secondary_backup_retention_days":      null(tftypes.Number),
+			"custom_archive_retention_days":               null(tftypes.Number),
+			"custom_geo_redundant_archive_retention_days": null(tftypes.Number),
 		}),
 	}
 	resp := &datasource.ReadResponse{State: tfsdk.State{Schema: schemaResp.Schema, Raw: tftypes.NewValue(objType, nil)}}
@@ -63,4 +85,14 @@ func TestDataProtectionPolicyDataSource_ReturnsWhatTheAPIReports(t *testing.T) {
 	require.Equal(t, int32(96), got.PrimarySnapshotCount.ValueInt32())
 	require.Equal(t, int32(14), got.SecondaryBackupCount.ValueInt32())
 	require.Equal(t, int32(0), got.ArchiveCount.ValueInt32())
+	require.Equal(t, "example", got.DatastoreSuffix.ValueString())
+	require.Equal(t, int32(30), got.PrimarySnapshotIntervalMinutes.ValueInt32())
+	require.Equal(t, int32(1440), got.SecondaryBackupIntervalMinutes.ValueInt32())
+	require.Equal(t, int32(10080), got.ArchiveIntervalMinutes.ValueInt32())
+	require.Equal(t, int32(3), got.GeoRedundantArchiveCount.ValueInt32())
+	require.Equal(t, int32(43200), got.GeoRedundantArchiveIntervalMinutes.ValueInt32())
+	require.Equal(t, int32(5), got.CustomPrimarySnapshotRetentionDays.ValueInt32())
+	require.Equal(t, int32(14), got.CustomSecondaryBackupRetentionDays.ValueInt32())
+	require.Equal(t, int32(90), got.CustomArchiveRetentionDays.ValueInt32())
+	require.Equal(t, int32(365), got.CustomGeoRedundantArchiveRetentionDays.ValueInt32())
 }
