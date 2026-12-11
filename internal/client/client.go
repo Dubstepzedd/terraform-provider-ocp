@@ -113,6 +113,7 @@ type DoOpts struct {
 	Warnings     *[]GQLError
 	Deprecations *[]GQLError
 	Diags        *diag.Diagnostics
+	OnTaskPoll   func(state string)
 }
 
 func (c *OCPClient) Do(ctx context.Context, request GQLRequest, result interface{}, opts ...*DoOpts) error {
@@ -396,6 +397,11 @@ func (c *OCPClient) AwaitTask(ctx context.Context, taskID string, opts ...*DoOpt
 					return c.withTaskLog(ctx, taskID, outcomeErr)
 				}
 				return nil
+			}
+			for _, opt := range opts {
+				if opt != nil && opt.OnTaskPoll != nil {
+					opt.OnTaskPoll(res.TaskExecution.State)
+				}
 			}
 		case isTransient(err):
 			failures++
