@@ -6,6 +6,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/utils"
@@ -22,7 +23,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int32planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -81,16 +81,13 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 			},
 			// TODO: these are technically in-place replacable - blocking for now
 			"data_protection_policy_id": schema.StringAttribute{
-				Required:      true,
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Required: true,
 			},
 			"project_id": schema.StringAttribute{
-				Required:      true,
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Required: true,
 			},
 			"tier_id": schema.StringAttribute{
-				Required:      true,
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Required: true,
 			},
 
 			"hostname": schema.StringAttribute{
@@ -123,12 +120,11 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 				PlanModifiers: []planmodifier.Int32{int32planmodifier.RequiresReplace(), int32planmodifier.UseStateForUnknown()},
 			},
 			"antivirus": schema.StringAttribute{
-				Description:   "Allowed values: `MCAFEE`, `DEFENDER`, `SYMANTEC`, `FSECURE`, `CORTEX` & `NONE`. Defaults to `NONE`",
-				Optional:      true,
-				Computed:      true,
-				Default:       stringdefault.StaticString("NONE"),
-				Validators:    []validator.String{stringvalidator.OneOf("MCAFEE", "DEFENDER", "SYMANTEC", "FSECURE", "CORTEX", "NONE")},
-				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Description: "Allowed values: `MCAFEE`, `DEFENDER`, `SYMANTEC`, `FSECURE`, `CORTEX` & `NONE`. Defaults to `NONE`",
+				Optional:    true,
+				Computed:    true,
+				Default:     stringdefault.StaticString("NONE"),
+				Validators:  []validator.String{stringvalidator.OneOf("MCAFEE", "DEFENDER", "SYMANTEC", "FSECURE", "CORTEX", "NONE")},
 			},
 			"join_to_domain": schema.BoolAttribute{
 				Description:   "Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.",
@@ -146,11 +142,10 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"tag_ids": schema.SetAttribute{
-				ElementType:   types.StringType,
-				Optional:      true,
-				Computed:      true,
-				Default:       setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
-				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
+				ElementType: types.StringType,
+				Optional:    true,
+				Computed:    true,
+				Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
 			},
 			"disks": disksAttribute(),
 			"nics":  nicsAttribute(),
@@ -442,6 +437,14 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 
 	needsRefresh := false
 
+	if utils.HasChangedWith(plan.ProjectID, state.ProjectID) {
+		needsRefresh = true
+		if err := r.updateProject(ctx, plan.ID.ValueString(), plan.ProjectID.ValueString(), &resp.Diagnostics); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+	}
+
 	cpuChanged := utils.HasChangedWith(plan.CpuCount, state.CpuCount)
 	coresChanged := utils.HasChangedWith(plan.CoresPerSocket, state.CoresPerSocket)
 	memoryChanged := utils.HasChangedWith(plan.MemorySizeGB, state.MemorySizeGB)
@@ -480,6 +483,61 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 		}
 	}
 
+	if utils.HasChangedWith(plan.TierID, state.TierID) {
+		needsRefresh = true
+		input := map[string]interface{}{
+			"virtualHost": plan.ID.ValueString(),
+			"tier":        plan.TierID.ValueString(),
+		}
+
+		var res struct{ ID string }
+		if err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: "updateTier"},
+			&res,
+			&client.DoOpts{Diags: &resp.Diagnostics},
+		); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+
+		tflog.Info(ctx, fmt.Sprintf("Awaiting VM tier update task with timeout: %s", timeout.String()))
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := r.client.AwaitTask(ctx, res.ID, &client.DoOpts{Diags: &resp.Diagnostics}); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+		}
+	}
+
+	if utils.HasChangedWith(plan.Antivirus, state.Antivirus) {
+		needsRefresh = true
+		input := map[string]interface{}{
+			"virtualHost":  plan.ID.ValueString(),
+			"hasAntivirus": plan.Antivirus.ValueString() != "NONE",
+		}
+		if plan.Antivirus.ValueString() != "NONE" {
+			input["antivirusType"] = plan.Antivirus.ValueString()
+		}
+
+		var res struct{ ID string }
+		if err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: "setAntivirus"},
+			&res,
+			&client.DoOpts{Diags: &resp.Diagnostics},
+		); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+
+		tflog.Info(ctx, fmt.Sprintf("Awaiting VM antivirus task with timeout: %s", timeout.String()))
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := r.client.AwaitTask(ctx, res.ID, &client.DoOpts{Diags: &resp.Diagnostics}); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+		}
+	}
+
 	if utils.HasChangedWith(plan.Note, state.Note) {
 		needsRefresh = true
 		input := map[string]interface{}{
@@ -494,6 +552,52 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 		); err != nil {
 			resp.Diagnostics.AddError("Client Error", err.Error())
 			return
+		}
+	}
+
+	if utils.HasChangedWith(plan.Tags, state.Tags) {
+		needsRefresh = true
+		input := map[string]interface{}{
+			"virtualHost": plan.ID.ValueString(),
+			"tagList":     utils.FromTFStringSetToGo(ctx, plan.Tags, &resp.Diagnostics),
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: "setTags"},
+			nil,
+			&client.DoOpts{Diags: &resp.Diagnostics},
+		); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+	}
+
+	if utils.HasChangedWith(plan.DataProtectionPolicyID, state.DataProtectionPolicyID) {
+		needsRefresh = true
+		input := map[string]interface{}{
+			"virtualHost":          plan.ID.ValueString(),
+			"dataProtectionPolicy": plan.DataProtectionPolicyID.ValueString(),
+		}
+
+		var res struct{ ID string }
+		if err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: "setDataProtection"},
+			&res,
+			&client.DoOpts{Diags: &resp.Diagnostics},
+		); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+
+		tflog.Info(ctx, fmt.Sprintf("Awaiting VM data protection task with timeout: %s", timeout.String()))
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := r.client.AwaitTask(ctx, res.ID, &client.DoOpts{Diags: &resp.Diagnostics}); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
 		}
 	}
 
@@ -516,6 +620,89 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 	}
 	resp.Diagnostics.Append(plan.intoModel(ctx, &res.Data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+type incompatibleItemGQL struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type updateProjectResult struct {
+	Typename                         string                `json:"__typename"`
+	OK                               bool                  `json:"ok"`
+	IncompatibleNetworkList          []incompatibleItemGQL `json:"incompatibleNetworkList"`
+	IncompatiblePatchingWindowList   []incompatibleItemGQL `json:"incompatiblePatchingWindowList"`
+	IncompatibleDomainList           []incompatibleItemGQL `json:"incompatibleDomainList"`
+	IncompatibleDedicatedClusterList []incompatibleItemGQL `json:"incompatibleDedicatedClusterList"`
+}
+
+func (res *updateProjectResult) incompatibilities() string {
+	groups := []struct {
+		label string
+		items []incompatibleItemGQL
+	}{
+		{"networks", res.IncompatibleNetworkList},
+		{"patching windows", res.IncompatiblePatchingWindowList},
+		{"domains", res.IncompatibleDomainList},
+		{"dedicated clusters", res.IncompatibleDedicatedClusterList},
+	}
+
+	var parts []string
+	for _, group := range groups {
+		if len(group.items) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(group.items))
+		for _, item := range group.items {
+			names = append(names, fmt.Sprintf("%s (%s)", item.Name, item.ID))
+		}
+		parts = append(parts, fmt.Sprintf("%s: %s", group.label, strings.Join(names, ", ")))
+	}
+	if len(parts) == 0 {
+		return "no details reported"
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (r *vmResource) updateProject(ctx context.Context, vmID, projectID string, diags *diag.Diagnostics) error {
+	send := func(dryrun bool) (updateProjectResult, error) {
+		var res updateProjectResult
+		err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{
+				Query: client.VMQuery,
+				Variables: map[string]interface{}{"input": map[string]interface{}{
+					"virtualHost": vmID,
+					"project":     projectID,
+					"dryrun":      dryrun,
+				}},
+				Operation: "updateProject",
+			},
+			&res,
+			&client.DoOpts{Diags: diags},
+		)
+		return res, err
+	}
+
+	dryRun, err := send(true)
+	if err != nil {
+		return err
+	}
+	if dryRun.Typename != "VirtualHostUpdatedProjectDryrun" {
+		return fmt.Errorf("unexpected response type %q to project change dry run", dryRun.Typename)
+	}
+	if !dryRun.OK {
+		return fmt.Errorf("VM is not compatible with project %s, nothing was changed. Incompatible items: %s", projectID, dryRun.incompatibilities())
+	}
+
+	applied, err := send(false)
+	if err != nil {
+		return err
+	}
+	if applied.Typename != "VirtualHostNode" {
+		return fmt.Errorf("unexpected response type %q to project change", applied.Typename)
+	}
+	return nil
 }
 
 func (r *vmResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

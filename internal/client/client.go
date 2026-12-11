@@ -521,8 +521,55 @@ mutation update($input: VirtualHostUpdateInput!) {
     ... on Error { message }
   }
 }
+mutation updateProject($input: VirtualHostUpdateProjectInput!) {
+  data: virtualHostUpdateProject(input: $input) {
+    __typename
+    ... on VirtualHostNode { id }
+    ... on VirtualHostUpdatedProjectDryrun {
+      ok
+      incompatibleNetworkList { id name }
+      incompatiblePatchingWindowList { id name }
+      incompatibleDomainList { id name }
+      incompatibleDedicatedClusterList { id name }
+    }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
 mutation resize($input: VirtualHostResizeInput!) {
   data: virtualHostResize(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation setTags($input: VirtualHostSetTagBulkInput!) {
+  data: virtualHostSetTagBulk(input: $input) {
+    __typename
+    ... on VirtualHostTagSet { created { id } unchanged { id } deleted { id } }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation setDataProtection($input: VirtualHostSetDataProtectionInput!) {
+  data: virtualHostSetDataProtection(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation updateTier($input: VirtualHostUpdateTierInput!) {
+  data: virtualHostUpdateTier(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation setAntivirus($input: VirtualHostSetAntivirusInput!) {
+  data: virtualHostSetAntivirus(input: $input) {
     __typename
     ... on TaskExecutionNode { id }
     ... on ValidationErrors { message errors { field messages } }
