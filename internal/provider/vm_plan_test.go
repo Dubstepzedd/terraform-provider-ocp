@@ -144,6 +144,11 @@ func TestVMPlan_ReplacementRules(t *testing.T) {
 		return &d
 	}
 	boolean := func(b bool) tftypes.Value { return tftypes.NewValue(tftypes.Bool, b) }
+	identityTy := tftypes.Object{AttributeTypes: map[string]tftypes.Type{"fullname": tftypes.String}}
+	identityValue, err := tfprotov6.NewDynamicValue(identityTy, tftypes.NewValue(identityTy, map[string]tftypes.Value{
+		"fullname": tftypes.NewValue(tftypes.String, "host.example.local"),
+	}))
+	require.NoError(t, err)
 
 	oneNIC := probeVM(ty, 1, nil, nil)
 	oneDisk := probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil)})
@@ -191,6 +196,7 @@ func TestVMPlan_ReplacementRules(t *testing.T) {
 
 			apply, err := srv.ApplyResourceChange(ctx, &tfprotov6.ApplyResourceChangeRequest{
 				TypeName: "ocp_vm", PriorState: dynamic(tc.prior), PlannedState: plan.PlannedState, Config: dynamic(config),
+				PlannedIdentity: &tfprotov6.ResourceIdentityData{IdentityData: &identityValue},
 			})
 			require.NoError(t, err)
 			require.Empty(t, apply.Diagnostics)

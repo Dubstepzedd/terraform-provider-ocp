@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
@@ -27,11 +28,13 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
 
 var _ resource.ResourceWithConfigure = &vmResource{}
+var _ resource.ResourceWithIdentity = &vmResource{}
 var _ resource.ResourceWithImportState = &vmResource{}
 var _ resource.ResourceWithModifyPlan = &vmResource{}
 
@@ -47,6 +50,12 @@ const (
 	defaultAllowRestart      = false
 )
 
+const vmFullnameQuery = `
+query find($filters: VirtualHostFilter) {
+  data: virtualHost(filters: $filters, required: false) { id fullname }
+}
+`
+
 func NewVMResource() resource.Resource { return &vmResource{} }
 
 type vmResource struct{ client *client.OCPClient }
@@ -60,6 +69,21 @@ func (r *vmResource) Configure(_ context.Context, req resource.ConfigureRequest,
 	}
 	r.client = req.ProviderData.(*client.OCPClient)
 }
+func (r *vmResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"fullname": identityschema.StringAttribute{RequiredForImport: true},
+		},
+	}
+}
+
+func setVMIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity, fullname string) diag.Diagnostics {
+	if identity == nil {
+		return nil
+	}
+	return identity.SetAttribute(ctx, path.Root("fullname"), fullname)
+}
+
 func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Use this resource to manage OCP VirtualHost.",
@@ -357,6 +381,7 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 	resp.Diagnostics.Append(data.intoModelWithoutCreationUnknown(ctx, &res.VirtualHost)...)
 	data.CreationTaskID = types.StringValue(res.TaskExecution.ID)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setVMIdentity(ctx, resp.Identity, res.VirtualHost.Fullname)...)
 
 	tflog.Info(ctx, fmt.Sprintf("Awaiting VM creation task with timeout: %s", createTimeout.String()))
 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
@@ -415,10 +440,17 @@ func (r *vmResource) Read(ctx context.Context, req resource.ReadRequest, resp *r
 
 	resp.Diagnostics.Append(data.intoModel(ctx, &res.Data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	resp.Diagnostics.Append(setVMIdentity(ctx, resp.Identity, res.Data.Fullname)...)
 }
 
 func (r *vmResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	if req.ID == "" && req.Identity != nil {
+		r.importByFullname(ctx, req, resp)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
 
 	// join_to_domain, await_deletion_task & allow_restart cannot be recovered from
 	// the API (see the constants' doc comment above). Seed them with their schema
@@ -429,6 +461,40 @@ func (r *vmResource) ImportState(ctx context.Context, req resource.ImportStateRe
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("await_deletion_task"), types.BoolValue(defaultAwaitDeletionTask))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("allow_restart"), types.BoolValue(defaultAllowRestart))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("timeouts"), defaultTimeoutsValue(defaultCreateTimeout, defaultReadTimeout, defaultUpdateTimeout, defaultDeleteTimeout))...)
+}
+
+func (r *vmResource) importByFullname(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	var fullname types.String
+	resp.Diagnostics.Append(req.Identity.GetAttribute(ctx, path.Root("fullname"), &fullname)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	var res struct {
+		Data *struct{ ID, Fullname string }
+	}
+	if err := r.client.Do(
+		ctx,
+		client.GQLRequest{
+			Query: vmFullnameQuery,
+			Variables: map[string]interface{}{
+				"filters": map[string]interface{}{"fullname": map[string]interface{}{"exact": fullname.ValueString()}},
+			},
+			Operation: "find",
+		},
+		&res,
+		&client.DoOpts{Diags: &resp.Diagnostics},
+	); err != nil {
+		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Could not look up VM with fullname %q: %s", fullname.ValueString(), err))
+		return
+	}
+	if res.Data == nil {
+		resp.Diagnostics.AddError("VM Not Found", fmt.Sprintf("No VM with fullname %q was found.", fullname.ValueString()))
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), res.Data.ID)...)
+	resp.Diagnostics.Append(setVMIdentity(ctx, resp.Identity, res.Data.Fullname)...)
 }
 
 func (r *vmResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
@@ -515,7 +581,7 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 		return
 	}
 
-	needsRefresh := false
+	needsRefresh := req.Identity == nil || req.Identity.Raw.IsFullyNull()
 
 	cpuChanged := utils.HasChangedWith(plan.CpuCount, state.CpuCount)
 	coresChanged := utils.HasChangedWith(plan.CoresPerSocket, state.CoresPerSocket)
@@ -592,6 +658,7 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 	}
 	resp.Diagnostics.Append(plan.intoModel(ctx, &res.Data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	resp.Diagnostics.Append(setVMIdentity(ctx, resp.Identity, res.Data.Fullname)...)
 }
 
 func (r *vmResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

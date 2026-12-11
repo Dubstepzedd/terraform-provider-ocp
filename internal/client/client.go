@@ -468,6 +468,7 @@ fragment VirtualHostFrag on VirtualHostNode {
   dataProtectionPolicy { id }
   tier { id }
   hostname
+  fullname
   note
   region
   cpuCount
@@ -577,6 +578,7 @@ type VMGQL struct {
 	DataProtectionPolicy struct{ ID string }
 	Tier                 struct{ ID string }
 	Hostname             string
+	Fullname             string
 	Note                 string
 	Region               string
 	CpuCount             int32

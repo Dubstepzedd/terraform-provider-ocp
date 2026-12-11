@@ -10,6 +10,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -22,6 +23,7 @@ import (
 )
 
 var _ provider.ProviderWithActions = &ocpProvider{}
+var _ provider.ProviderWithListResources = &ocpProvider{}
 
 func New(version string) func() provider.Provider {
 	return func() provider.Provider {
@@ -139,5 +141,10 @@ func (p *ocpProvider) Resources(_ context.Context) []func() resource.Resource {
 func (p *ocpProvider) Actions(_ context.Context) []func() action.Action {
 	return []func() action.Action{
 		ocpaction.NewAwaitTaskAction,
+	}
+}
+func (p *ocpProvider) ListResources(_ context.Context) []func() list.ListResource {
+	return []func() list.ListResource{
+		ocpresource.NewVMListResource,
 	}
 }
