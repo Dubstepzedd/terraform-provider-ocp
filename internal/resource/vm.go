@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/utils"
@@ -256,6 +257,28 @@ func (vm *vmResourceModel) intoModel(ctx context.Context, data *client.VMGQL) di
 	return diags
 }
 
+func nicsCreateInput(ctx context.Context, nics []nicModel, diags *diag.Diagnostics) []interface{} {
+	nicsInput := []interface{}{}
+	for _, nic := range nics {
+		nicInput := map[string]interface{}{
+			"network":             nic.NetworkID.ValueString(),
+			"autoAssignIp":        nic.AutoAssignIp.ValueBool(),
+			"useAsDefaultGateway": nic.UseAsDefaultGateway.ValueBool(),
+		}
+		if len(nic.IPv4.Elements()) > 0 {
+			ipsTF := make([]ipv4Model, 0, len(nic.IPv4.Elements()))
+			diags.Append(nic.IPv4.ElementsAs(ctx, &ipsTF, false)...)
+			ips := make([]string, 0, len(nic.IPv4.Elements()))
+			for _, ip := range ipsTF {
+				ips = append(ips, ip.IP.ValueString())
+			}
+			nicInput["ipList"] = ips
+		}
+		nicsInput = append(nicsInput, nicInput)
+	}
+	return nicsInput
+}
+
 func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data vmResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
@@ -296,26 +319,7 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 	if len(data.NICS.Elements()) > 0 {
 		nics := make([]nicModel, 0, len(data.NICS.Elements()))
 		resp.Diagnostics.Append(data.NICS.ElementsAs(ctx, &nics, false)...)
-
-		nicsInput := []interface{}{}
-		for _, nic := range nics {
-			nicInput := map[string]interface{}{
-				"network":             nic.NetworkID.ValueString(),
-				"autoAssignIp":        nic.AutoAssignIp.ValueBool(),
-				"useAsDefaultGateway": nic.UseAsDefaultGateway.ValueBool(),
-			}
-			if len(nic.IPv4.Elements()) > 0 {
-				ipsTF := make([]ipv4Model, 0, len(nic.IPv4.Elements()))
-				resp.Diagnostics.Append(nic.IPv4.ElementsAs(ctx, &ipsTF, false)...)
-				ips := make([]string, 0, len(nic.IPv4.Elements()))
-				for _, ip := range ipsTF {
-					ips = append(ips, ip.IP.ValueString())
-				}
-				nicInput["ipList"] = ips
-			}
-			nicsInput = append(nicsInput, nicInput)
-		}
-		input["interfaceList"] = nicsInput
+		input["interfaceList"] = nicsCreateInput(ctx, nics, &resp.Diagnostics)
 	}
 	if len(data.Disks.Elements()) > 0 {
 		disks := make([]diskModel, 0, len(data.Disks.Elements()))
@@ -323,15 +327,7 @@ func (r *vmResource) Create(ctx context.Context, req resource.CreateRequest, res
 
 		disksInput := []interface{}{}
 		for _, disk := range disks {
-			var letter string
-			if disk.WinDiskLetter.ValueString() != "" {
-				letter = disk.WinDiskLetter.ValueString()
-			}
-			disksInput = append(disksInput, map[string]interface{}{
-				"sizeGB":             disk.SizeGB.ValueInt32(),
-				"allocationUnitSize": disk.AllocationUnitSize.ValueInt32(),
-				"winDiskLetter":      letter,
-			})
+			disksInput = append(disksInput, disk.toInput())
 		}
 		input["localDiskList"] = disksInput
 	}
@@ -572,6 +568,61 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 		}
 	}
 
+	var planNICs, stateNICs []nicModel
+	resp.Diagnostics.Append(plan.NICS.ElementsAs(ctx, &planNICs, false)...)
+	resp.Diagnostics.Append(state.NICS.ElementsAs(ctx, &stateNICs, false)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if len(planNICs) > len(stateNICs) {
+		needsRefresh = true
+		input := map[string]interface{}{
+			"virtualHost":   plan.ID.ValueString(),
+			"interfaceList": nicsCreateInput(ctx, planNICs[len(stateNICs):], &resp.Diagnostics),
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		var res struct{ ID string }
+		if err := r.client.DoMutate(
+			ctx,
+			client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: "addNICs"},
+			&res,
+			&client.DoOpts{Diags: &resp.Diagnostics},
+		); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+			return
+		}
+
+		tflog.Info(ctx, fmt.Sprintf("Awaiting VM NIC addition task with timeout: %s", timeout.String()))
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := r.client.AwaitTask(ctx, res.ID, &client.DoOpts{Diags: &resp.Diagnostics}); err != nil {
+			resp.Diagnostics.AddError("Client Error", err.Error())
+		}
+	}
+
+	extendDisks, createDisks, diskDiags := diskMutationInputs(ctx, plan.Disks, state.Disks)
+	resp.Diagnostics.Append(diskDiags...)
+	if diskDiags.HasError() {
+		return
+	}
+	if len(extendDisks) > 0 && !resp.Diagnostics.HasError() {
+		needsRefresh = true
+		input := map[string]interface{}{"localDiskList": extendDisks}
+		if !r.awaitDiskMutation(ctx, "extendDisks", input, timeout, &resp.Diagnostics) {
+			return
+		}
+	}
+	if len(createDisks) > 0 && !resp.Diagnostics.HasError() {
+		needsRefresh = true
+		input := map[string]interface{}{"virtualHost": plan.ID.ValueString(), "localDiskList": createDisks}
+		if !r.awaitDiskMutation(ctx, "createDisks", input, timeout, &resp.Diagnostics) {
+			return
+		}
+	}
+
 	if !needsRefresh {
 		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 		return
@@ -592,6 +643,28 @@ func (r *vmResource) Update(ctx context.Context, req resource.UpdateRequest, res
 	}
 	resp.Diagnostics.Append(plan.intoModel(ctx, &res.Data)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+func (r *vmResource) awaitDiskMutation(ctx context.Context, operation string, input map[string]interface{}, timeout time.Duration, diags *diag.Diagnostics) bool {
+	var res struct{ ID string }
+	if err := r.client.DoMutate(
+		ctx,
+		client.GQLRequest{Query: client.VMQuery, Variables: map[string]interface{}{"input": input}, Operation: operation},
+		&res,
+		&client.DoOpts{Diags: diags},
+	); err != nil {
+		diags.AddError("Client Error", err.Error())
+		return false
+	}
+
+	tflog.Info(ctx, fmt.Sprintf("Awaiting VM disk task %s with timeout: %s", operation, timeout.String()))
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := r.client.AwaitTask(ctx, res.ID, &client.DoOpts{Diags: diags}); err != nil {
+		diags.AddError("Client Error", err.Error())
+		return false
+	}
+	return true
 }
 
 func (r *vmResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

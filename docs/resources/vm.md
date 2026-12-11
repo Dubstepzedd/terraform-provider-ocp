@@ -36,9 +36,9 @@ Use this resource to manage OCP VirtualHost.
 - `await_deletion_task` (Boolean) Set to await VM deletion task, otherwise VM will be considered deleted immediatelly. Only use this, if potential new VM does not use the same resources - IPs, hostname, etc. Not readable via the OCP API; seeded to its default on import.
 - `cluster_type` (String) Allowed values: `PRIMARY` & `SECONDARY`. Defaults to `PRIMARY`
 - `cores_per_socket` (Number)
-- `disks` (Attributes List) (see [below for nested schema](#nestedatt--disks))
+- `disks` (Attributes List) Disks in addition to the OS disk. Adding disks at the end of the list and increasing `size_gb` are applied in place. Removing, reordering or shrinking a disk recreates the VM. (see [below for nested schema](#nestedatt--disks))
 - `join_to_domain` (Boolean) Only used when the VM is created: join the VM to its domain. Not readable via the OCP API; seeded to its default on import. Changing it later does not recreate the VM.
-- `nics` (Attributes List) (see [below for nested schema](#nestedatt--nics))
+- `nics` (Attributes List) NICs can be added to an existing VM in place by appending them to the end of the list. Any other change to the list (removing, reordering or changing an existing NIC) recreates the VM. (see [below for nested schema](#nestedatt--nics))
 - `os_disk_size_gb` (Number)
 - `tag_ids` (Set of String)
 - `timeouts` (Attributes) (see [below for nested schema](#nestedatt--timeouts))
@@ -53,7 +53,7 @@ Use this resource to manage OCP VirtualHost.
 
 Required:
 
-- `size_gb` (Number)
+- `size_gb` (Number) Increasing the size extends the disk in place. Decreasing it recreates the VM.
 
 Optional:
 

@@ -370,3 +370,238 @@ func TestVMUpdate_SendsCoresPerSocketOnResize(t *testing.T) {
 	require.Nil(t, capturedInput["cpuCount"])
 	require.Equal(t, float64(2), capturedInput["coresPerSocket"])
 }
+
+func TestVMUpdate_AddsOnlyTheAppendedNICs(t *testing.T) {
+	var addInput map[string]interface{}
+	var polledTasks []interface{}
+
+	var vmJSON map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(vmGQLFixture), &vmJSON))
+	vmJSON["localDiskList"] = map[string]interface{}{"edges": []interface{}{}}
+	vmJSON["networkInterfaceList"] = []interface{}{
+		map[string]interface{}{
+			"id": "nic-1", "label": "eth0", "defaultGwIp": "10.0.0.1", "network": map[string]interface{}{"id": "net-1"},
+			"ipv4Addresses": []interface{}{map[string]interface{}{"IP": "10.0.0.5"}}, "ipv6Addresses": []interface{}{},
+		},
+		map[string]interface{}{
+			"id": "nic-2", "label": "eth1", "defaultGwIp": "", "network": map[string]interface{}{"id": "net-1"},
+			"ipv4Addresses": []interface{}{map[string]interface{}{"IP": "10.0.0.6"}}, "ipv6Addresses": []interface{}{},
+		},
+	}
+	vmJSON["ipAddressList"] = map[string]interface{}{"edges": []interface{}{
+		map[string]interface{}{"node": map[string]interface{}{"id": "ip-1", "IP": "10.0.0.5", "network": map[string]interface{}{"id": "net-1"}}},
+		map[string]interface{}{"node": map[string]interface{}{"id": "ip-2", "IP": "10.0.0.6", "network": map[string]interface{}{"id": "net-1"}}},
+	}}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var gqlReq client.GQLRequest
+		if err := json.NewDecoder(r.Body).Decode(&gqlReq); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var data interface{}
+		switch gqlReq.Operation {
+		case "addNICs":
+			addInput = gqlReq.Variables["input"].(map[string]interface{})
+			data = map[string]interface{}{"data": map[string]interface{}{"__typename": "TaskExecutionNode", "id": "task-add"}}
+		case "get":
+			data = map[string]interface{}{"data": vmJSON}
+		default:
+			polledTasks = append(polledTasks, gqlReq.Variables["id"])
+			data = map[string]interface{}{"taskExecution": map[string]interface{}{"id": "task-add", "state": "SUCCESS"}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": data})
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	r := &vmResource{client: client.New(server.URL, "dummy-token", false, false)}
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	schemaObj := schemaResp.Schema
+
+	existing := nicModel{
+		ID:                  types.StringValue("nic-1"),
+		NetworkID:           types.StringValue("net-1"),
+		DefaultGatewayIP:    types.StringValue("10.0.0.1"),
+		Label:               types.StringValue("eth0"),
+		IPv4:                types.ListValueMust(ipv4ObjectType, []attr.Value{types.ObjectValueMust(ipv4ObjectType.AttrTypes, map[string]attr.Value{"id": types.StringValue("ip-1"), "ip": types.StringValue("10.0.0.5")})}),
+		IPv6:                types.SetValueMust(types.StringType, []attr.Value{}),
+		AutoAssignIp:        types.BoolValue(true),
+		UseAsDefaultGateway: types.BoolValue(true),
+	}
+	appended := nicModel{
+		ID:                  types.StringUnknown(),
+		NetworkID:           types.StringValue("net-1"),
+		DefaultGatewayIP:    types.StringUnknown(),
+		Label:               types.StringUnknown(),
+		IPv4:                types.ListUnknown(ipv4ObjectType),
+		IPv6:                types.SetUnknown(types.StringType),
+		AutoAssignIp:        types.BoolValue(false),
+		UseAsDefaultGateway: types.BoolValue(false),
+	}
+	stateNICs, diags := types.ListValueFrom(ctx, nicObjectType, []nicModel{existing})
+	require.False(t, diags.HasError(), diags)
+	planNICs, diags := types.ListValueFrom(ctx, nicObjectType, []nicModel{existing, appended})
+	require.False(t, diags.HasError(), diags)
+
+	stateModel := vmResourceModel{
+		ID:             types.StringValue("vh-1"),
+		CpuCount:       types.Int32Value(2),
+		CoresPerSocket: types.Int32Value(1),
+		MemorySizeGB:   types.Int32Value(4),
+		NICS:           stateNICs,
+		Disks:          types.ListNull(diskObjectType),
+		Tags:           types.SetNull(types.StringType),
+		Timeouts: timeoutsModel{
+			Create: timetypes.NewGoDurationValue(time.Minute),
+			Read:   timetypes.NewGoDurationValue(time.Minute),
+			Update: timetypes.NewGoDurationValue(time.Minute),
+			Delete: timetypes.NewGoDurationValue(time.Minute),
+		},
+	}
+	planModel := stateModel
+	planModel.NICS = planNICs
+
+	plan := tfsdk.Plan{Schema: schemaObj}
+	require.False(t, plan.Set(ctx, &planModel).HasError())
+	state := tfsdk.State{Schema: schemaObj}
+	require.False(t, state.Set(ctx, &stateModel).HasError())
+
+	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: schemaObj}}
+	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+
+	require.Equal(t, "vh-1", addInput["virtualHost"])
+	require.Equal(t, []interface{}{
+		map[string]interface{}{"network": "net-1", "autoAssignIp": false, "useAsDefaultGateway": false},
+	}, addInput["interfaceList"])
+	require.Equal(t, []interface{}{"task-add"}, polledTasks)
+
+	require.True(t, resp.State.Raw.IsFullyKnown(), "Terraform rejects an applied state that still has unknown values")
+	var got vmResourceModel
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	var nics []nicModel
+	require.False(t, got.NICS.ElementsAs(ctx, &nics, false).HasError())
+	require.Len(t, nics, 2)
+	require.Equal(t, "nic-1", nics[0].ID.ValueString())
+	require.Equal(t, types.BoolValue(true), nics[0].AutoAssignIp)
+	require.Equal(t, types.BoolValue(true), nics[0].UseAsDefaultGateway)
+	require.Equal(t, "nic-2", nics[1].ID.ValueString())
+	require.Equal(t, "eth1", nics[1].Label.ValueString())
+	require.Equal(t, types.BoolValue(false), nics[1].AutoAssignIp, "the planned auto_assign_ip of the new NIC must be kept")
+	require.Equal(t, types.BoolValue(false), nics[1].UseAsDefaultGateway, "the planned use_as_default_gateway of the new NIC must be kept")
+}
+
+func TestVMUpdate_ExtendsAndAppendsDisks(t *testing.T) {
+	var mutations []string
+	var tasks []string
+	inputs := map[string]map[string]interface{}{}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var gqlReq client.GQLRequest
+		if err := json.NewDecoder(r.Body).Decode(&gqlReq); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+
+		switch gqlReq.Operation {
+		case "extendDisks", "createDisks":
+			mutations = append(mutations, gqlReq.Operation)
+			inputs[gqlReq.Operation] = gqlReq.Variables["input"].(map[string]interface{})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{
+				"data": map[string]interface{}{"__typename": "TaskExecutionNode", "id": "task-" + gqlReq.Operation},
+			}})
+		case "get":
+			disk := func(id string, size int) map[string]interface{} {
+				return map[string]interface{}{"node": map[string]interface{}{"id": id, "key": 1, "sizeGB": size}}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{
+				"data": map[string]interface{}{
+					"id":                   "vm-123",
+					"customer":             map[string]interface{}{"id": "cust-123"},
+					"dataProtectionPolicy": map[string]interface{}{"id": "dpp-123"},
+					"domain":               map[string]interface{}{"id": "dom-123"},
+					"project":              map[string]interface{}{"id": "proj-123"},
+					"template":             map[string]interface{}{"id": "temp-123"},
+					"tier":                 map[string]interface{}{"id": "tier-123"},
+					"localDiskList": map[string]interface{}{"edges": []interface{}{
+						disk("disk-1", 60), disk("disk-2", 50), disk("disk-3", 40),
+					}},
+				},
+			}})
+		default:
+			tasks = append(tasks, gqlReq.Variables["id"].(string))
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{
+				"taskExecution": map[string]interface{}{"id": gqlReq.Variables["id"], "state": "SUCCESS"},
+			}})
+		}
+	}))
+	defer server.Close()
+
+	r := &vmResource{client: client.New(server.URL, "dummy-token", false, false)}
+	ctx := context.Background()
+
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+
+	disks := func(disks ...diskModel) types.List {
+		list, diags := types.ListValueFrom(ctx, diskObjectType, disks)
+		require.False(t, diags.HasError(), diags)
+		return list
+	}
+	stateModel := vmResourceModel{
+		ID:   types.StringValue("vm-123"),
+		NICS: types.ListNull(nicObjectType),
+		Tags: types.SetNull(types.StringType),
+		Disks: disks(
+			diskModel{ID: types.StringValue("disk-1"), SizeGB: types.Int32Value(35), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+			diskModel{ID: types.StringValue("disk-2"), SizeGB: types.Int32Value(50), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+		),
+		Timeouts: timeoutsModel{
+			Create: timetypes.NewGoDurationValue(30 * time.Minute),
+			Read:   timetypes.NewGoDurationValue(30 * time.Minute),
+			Update: timetypes.NewGoDurationValue(30 * time.Minute),
+			Delete: timetypes.NewGoDurationValue(30 * time.Minute),
+		},
+	}
+	planModel := stateModel
+	planModel.Disks = disks(
+		diskModel{ID: types.StringValue("disk-1"), SizeGB: types.Int32Value(60), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+		diskModel{ID: types.StringValue("disk-2"), SizeGB: types.Int32Value(50), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+		diskModel{ID: types.StringUnknown(), SizeGB: types.Int32Value(40), AllocationUnitSize: types.Int32Value(8192), WinDiskLetter: types.StringValue("E")},
+	)
+
+	plan := tfsdk.Plan{Schema: schemaResp.Schema}
+	require.False(t, plan.Set(ctx, &planModel).HasError())
+	state := tfsdk.State{Schema: schemaResp.Schema}
+	require.False(t, state.Set(ctx, &stateModel).HasError())
+	resp := &resource.UpdateResponse{State: tfsdk.State{Schema: schemaResp.Schema}}
+
+	r.Update(ctx, resource.UpdateRequest{Plan: plan, State: state}, resp)
+
+	require.False(t, resp.Diagnostics.HasError(), resp.Diagnostics)
+	require.Equal(t, []string{"extendDisks", "createDisks"}, mutations)
+	require.Equal(t, []string{"task-extendDisks", "task-createDisks"}, tasks)
+	require.Equal(t, map[string]interface{}{
+		"localDiskList": []interface{}{map[string]interface{}{"localDisk": "disk-1", "sizeGB": float64(60)}},
+	}, inputs["extendDisks"])
+	require.Equal(t, map[string]interface{}{
+		"virtualHost": "vm-123",
+		"localDiskList": []interface{}{
+			map[string]interface{}{"sizeGB": float64(40), "allocationUnitSize": float64(8192), "winDiskLetter": "E"},
+		},
+	}, inputs["createDisks"])
+
+	var got vmResourceModel
+	require.False(t, resp.State.Get(ctx, &got).HasError())
+	var gotDisks []diskModel
+	require.False(t, got.Disks.ElementsAs(ctx, &gotDisks, false).HasError())
+	require.Equal(t, []diskModel{
+		{ID: types.StringValue("disk-1"), SizeGB: types.Int32Value(60), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+		{ID: types.StringValue("disk-2"), SizeGB: types.Int32Value(50), AllocationUnitSize: types.Int32Value(16384), WinDiskLetter: types.StringNull()},
+		{ID: types.StringValue("disk-3"), SizeGB: types.Int32Value(40), AllocationUnitSize: types.Int32Value(8192), WinDiskLetter: types.StringValue("E")},
+	}, gotDisks)
+}

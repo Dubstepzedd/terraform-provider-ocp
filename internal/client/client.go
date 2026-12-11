@@ -529,6 +529,30 @@ mutation resize($input: VirtualHostResizeInput!) {
     ... on Error { message }
   }
 }
+mutation addNICs($input: NetworkInterfaceCreateBulkInput!) {
+  data: networkInterfaceCreateBulk(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation createDisks($input: LocalDiskCreateBulkInput!) {
+  data: localDiskCreateBulk(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
+mutation extendDisks($input: LocalDiskExtendBulkInput!) {
+  data: localDiskExtendBulk(input: $input) {
+    __typename
+    ... on TaskExecutionNode { id }
+    ... on ValidationErrors { message errors { field messages } }
+    ... on Error { message }
+  }
+}
 mutation delete($id: GlobalID!) {
   data: virtualHostDelete(input: {virtualHost: $id, gracePeriod: 0}) {
     __typename

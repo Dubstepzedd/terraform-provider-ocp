@@ -43,13 +43,13 @@ func probeDisks(ty tftypes.Object, disks ...map[string]tftypes.Value) tftypes.Va
 	return tftypes.NewValue(list, out)
 }
 
-func probeVM(ty tftypes.Object, nicCount int, nic map[string]tftypes.Value, vm map[string]tftypes.Value) tftypes.Value {
+func probeNICs(ty tftypes.Object, nics ...map[string]tftypes.Value) tftypes.Value {
 	nicList := ty.AttributeTypes["nics"].(tftypes.List)
 	nicTy := nicList.ElementType.(tftypes.Object)
 	ipv4Ty := nicTy.AttributeTypes["ipv4"].(tftypes.List)
 	str := func(s string) tftypes.Value { return tftypes.NewValue(tftypes.String, s) }
-	var nics []tftypes.Value
-	for i := 0; i < nicCount; i++ {
+	var out []tftypes.Value
+	for _, overrides := range nics {
 		base := map[string]tftypes.Value{
 			"id": str("nic-1"), "network_id": str("net-1"), "label": str("Network adapter 1"),
 			"default_gateway_ip": str("10.0.0.1"),
@@ -57,10 +57,19 @@ func probeVM(ty tftypes.Object, nicCount int, nic map[string]tftypes.Value, vm m
 			"ipv6":               tftypes.NewValue(tftypes.Set{ElementType: tftypes.String}, []tftypes.Value{}),
 			"auto_assign_ip":     tftypes.NewValue(tftypes.Bool, true), "use_as_default_gateway": tftypes.NewValue(tftypes.Bool, true),
 		}
-		for k, v := range nic {
+		for k, v := range overrides {
 			base[k] = v
 		}
-		nics = append(nics, probeObj(nicTy, base))
+		out = append(out, probeObj(nicTy, base))
+	}
+	return tftypes.NewValue(nicList, out)
+}
+
+func probeVM(ty tftypes.Object, nicCount int, nic map[string]tftypes.Value, vm map[string]tftypes.Value) tftypes.Value {
+	str := func(s string) tftypes.Value { return tftypes.NewValue(tftypes.String, s) }
+	nics := make([]map[string]tftypes.Value, nicCount)
+	for i := range nics {
+		nics[i] = nic
 	}
 	tmTy := ty.AttributeTypes["timeouts"].(tftypes.Object)
 	vals := map[string]tftypes.Value{
@@ -73,7 +82,7 @@ func probeVM(ty tftypes.Object, nicCount int, nic map[string]tftypes.Value, vm m
 		"allow_restart": tftypes.NewValue(tftypes.Bool, false), "creation_task_id": str("task"),
 		"tag_ids":  tftypes.NewValue(tftypes.Set{ElementType: tftypes.String}, []tftypes.Value{}),
 		"disks":    tftypes.NewValue(ty.AttributeTypes["disks"], []tftypes.Value{}),
-		"nics":     tftypes.NewValue(nicList, nics),
+		"nics":     probeNICs(ty, nics...),
 		"timeouts": probeObj(tmTy, map[string]tftypes.Value{"create": str("20m"), "read": str("15s"), "update": str("20m"), "delete": str("20m")}),
 	}
 	for k, v := range vm {
@@ -83,9 +92,13 @@ func probeVM(ty tftypes.Object, nicCount int, nic map[string]tftypes.Value, vm m
 }
 
 func configFrom(v tftypes.Value, attrs []*tfprotov6.SchemaAttribute) tftypes.Value {
-	var fields map[string]tftypes.Value
-	if err := v.As(&fields); err != nil {
+	var shared map[string]tftypes.Value
+	if err := v.As(&shared); err != nil {
 		panic(err)
+	}
+	fields := make(map[string]tftypes.Value, len(shared))
+	for name, val := range shared {
+		fields[name] = val
 	}
 	for _, a := range attrs {
 		val, ok := fields[a.Name]
@@ -100,10 +113,11 @@ func configFrom(v tftypes.Value, attrs []*tfprotov6.SchemaAttribute) tftypes.Val
 			continue
 		}
 		if val.Type().Is(tftypes.List{}) {
-			var elements []tftypes.Value
-			if err := val.As(&elements); err != nil {
+			var shared []tftypes.Value
+			if err := val.As(&shared); err != nil {
 				panic(err)
 			}
+			elements := append([]tftypes.Value(nil), shared...)
 			for i := range elements {
 				elements[i] = configFrom(elements[i], a.NestedType.Attributes)
 			}
@@ -113,6 +127,14 @@ func configFrom(v tftypes.Value, attrs []*tfprotov6.SchemaAttribute) tftypes.Val
 		}
 	}
 	return tftypes.NewValue(v.Type(), fields)
+}
+
+func diskList(vm tftypes.Value) tftypes.Value {
+	var fields map[string]tftypes.Value
+	if err := vm.As(&fields); err != nil {
+		panic(err)
+	}
+	return fields["disks"]
 }
 
 func replacesVM(t *testing.T, prior, planned tftypes.Value, paths []*tftypes.AttributePath) bool {
@@ -148,25 +170,46 @@ func TestVMPlan_ReplacementRules(t *testing.T) {
 	oneNIC := probeVM(ty, 1, nil, nil)
 	oneDisk := probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil)})
 	number := func(n int) tftypes.Value { return tftypes.NewValue(tftypes.Number, n) }
+	newDisk := map[string]tftypes.Value{"id": tftypes.NewValue(tftypes.String, nil), "size_gb": number(50)}
 	withDisk := func(overrides map[string]tftypes.Value) tftypes.Value {
 		return probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, overrides)})
 	}
+	str := func(s string) tftypes.Value { return tftypes.NewValue(tftypes.String, s) }
+	nicTy := ty.AttributeTypes["nics"].(tftypes.List).ElementType.(tftypes.Object)
+	newNIC := map[string]tftypes.Value{"network_id": str("net-2")}
+	for _, name := range []string{"id", "label", "default_gateway_ip", "ipv4", "ipv6", "auto_assign_ip", "use_as_default_gateway"} {
+		newNIC[name] = tftypes.NewValue(nicTy.AttributeTypes[name], nil)
+	}
+	withNICs := func(nics ...map[string]tftypes.Value) tftypes.Value {
+		return probeVM(ty, 0, nil, map[string]tftypes.Value{"nics": probeNICs(ty, nics...)})
+	}
+	secondNIC := map[string]tftypes.Value{"id": str("nic-2"), "network_id": str("net-2")}
 	tests := []struct {
 		name        string
 		prior       tftypes.Value
 		proposed    tftypes.Value
 		wantReplace bool
 		wantWarning bool
+		callsAPI    bool
 	}{
-		{"auto_assign_ip is only used at creation", oneNIC, probeVM(ty, 1, map[string]tftypes.Value{"auto_assign_ip": boolean(false)}, nil), false, true},
-		{"use_as_default_gateway is only used at creation", oneNIC, probeVM(ty, 1, map[string]tftypes.Value{"use_as_default_gateway": boolean(false)}, nil), false, true},
-		{"join_to_domain is only used at creation", oneNIC, probeVM(ty, 1, nil, map[string]tftypes.Value{"join_to_domain": boolean(true)}), false, true},
-		{"allocation_unit_size is only used at creation", oneDisk, withDisk(map[string]tftypes.Value{"allocation_unit_size": number(65536)}), false, true},
-		{"win_disk_letter is only used at creation", oneDisk, withDisk(map[string]tftypes.Value{"win_disk_letter": tftypes.NewValue(tftypes.String, "D")}), false, true},
-		{"a different disk size replaces the VM", oneDisk, withDisk(map[string]tftypes.Value{"size_gb": number(40)}), true, false},
-		{"removing a disk replaces the VM", probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil, nil)}), oneDisk, true, false},
-		{"adding a NIC replaces the VM", oneNIC, probeVM(ty, 2, nil, nil), true, false},
-		{"a provider-only attribute changes in place", oneNIC, probeVM(ty, 1, nil, map[string]tftypes.Value{"allow_restart": boolean(true)}), false, false},
+		{"auto_assign_ip is only used at creation", oneNIC, probeVM(ty, 1, map[string]tftypes.Value{"auto_assign_ip": boolean(false)}, nil), false, true, false},
+		{"use_as_default_gateway is only used at creation", oneNIC, probeVM(ty, 1, map[string]tftypes.Value{"use_as_default_gateway": boolean(false)}, nil), false, true, false},
+		{"join_to_domain is only used at creation", oneNIC, probeVM(ty, 1, nil, map[string]tftypes.Value{"join_to_domain": boolean(true)}), false, true, false},
+		{"allocation_unit_size is only used at creation", oneDisk, withDisk(map[string]tftypes.Value{"allocation_unit_size": number(65536)}), false, true, false},
+		{"win_disk_letter is only used at creation", oneDisk, withDisk(map[string]tftypes.Value{"win_disk_letter": tftypes.NewValue(tftypes.String, "D")}), false, true, false},
+		{"growing a disk extends it in place", oneDisk, withDisk(map[string]tftypes.Value{"size_gb": number(40)}), false, false, true},
+		{"shrinking a disk replaces the VM", withDisk(map[string]tftypes.Value{"size_gb": number(40)}), oneDisk, true, false, false},
+		{"removing a disk replaces the VM", probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil, nil)}), oneDisk, true, false, false},
+		{"appending a disk adds it in place", oneDisk, probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil, newDisk)}), false, false, true},
+		{"appending a disk of unknown size adds it in place", oneDisk, probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil, map[string]tftypes.Value{"id": newDisk["id"], "size_gb": tftypes.NewValue(tftypes.Number, tftypes.UnknownValue)})}), false, false, true},
+		{"reordering disks replaces the VM", probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, nil, map[string]tftypes.Value{"size_gb": number(40)})}), probeVM(ty, 1, nil, map[string]tftypes.Value{"disks": probeDisks(ty, map[string]tftypes.Value{"size_gb": number(40)}, map[string]tftypes.Value{"size_gb": number(35)})}), true, false, false},
+		{"appending a NIC updates the VM in place", oneNIC, withNICs(nil, newNIC), false, false, false},
+		{"adding a NIC to a VM without NICs replaces the VM", withNICs(), withNICs(newNIC), true, false, false},
+		{"removing a NIC replaces the VM", withNICs(nil, secondNIC), oneNIC, true, false, false},
+		{"reordering NICs replaces the VM", withNICs(nil, secondNIC), withNICs(map[string]tftypes.Value{"network_id": str("net-2")}, map[string]tftypes.Value{"id": str("nic-2"), "network_id": str("net-1")}), true, false, false},
+		{"a different network on an existing NIC replaces the VM", oneNIC, probeVM(ty, 1, map[string]tftypes.Value{"network_id": str("net-2")}, nil), true, false, false},
+		{"a different IPv4 address on an existing NIC replaces the VM", oneNIC, withNICs(map[string]tftypes.Value{"ipv4": tftypes.NewValue(nicTy.AttributeTypes["ipv4"], []tftypes.Value{probeObj(nicTy.AttributeTypes["ipv4"].(tftypes.List).ElementType.(tftypes.Object), map[string]tftypes.Value{"id": str("ip-1"), "ip": str("10.0.0.9")})})}), true, false, false},
+		{"a provider-only attribute changes in place", oneNIC, probeVM(ty, 1, nil, map[string]tftypes.Value{"allow_restart": boolean(true)}), false, false, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,6 +229,38 @@ func TestVMPlan_ReplacementRules(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.wantReplace, replacesVM(t, tc.prior, planned, plan.RequiresReplace))
 			if tc.wantReplace {
+				return
+			}
+			if tc.callsAPI {
+				var priorDisks, plannedDisks []tftypes.Value
+				require.NoError(t, diskList(tc.prior).As(&priorDisks))
+				require.NoError(t, diskList(planned).As(&plannedDisks))
+				for i, disk := range plannedDisks {
+					var fields map[string]tftypes.Value
+					require.NoError(t, disk.As(&fields))
+					if i < len(priorDisks) {
+						var priorFields map[string]tftypes.Value
+						require.NoError(t, priorDisks[i].As(&priorFields))
+						require.True(t, fields["id"].Equal(priorFields["id"]), "disk %d keeps its id", i)
+					} else {
+						require.False(t, fields["id"].IsKnown(), "appended disk %d gets its id at apply", i)
+					}
+				}
+				return
+			}
+			if !planned.IsFullyKnown() {
+				var unknown []string
+				require.NoError(t, tftypes.Walk(planned, func(p *tftypes.AttributePath, v tftypes.Value) (bool, error) {
+					if !v.IsKnown() {
+						unknown = append(unknown, p.String())
+					}
+					return true, nil
+				}))
+				var want []string
+				for _, name := range []string{"id", "label", "default_gateway_ip", "ipv4", "ipv6"} {
+					want = append(want, tftypes.NewAttributePath().WithAttributeName("nics").WithElementKeyInt(1).WithAttributeName(name).String())
+				}
+				require.ElementsMatch(t, want, unknown)
 				return
 			}
 
