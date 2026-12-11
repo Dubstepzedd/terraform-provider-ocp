@@ -157,6 +157,10 @@ func (r *vmResource) Schema(ctx context.Context, _ resource.SchemaRequest, resp 
 
 			"workflows": workflowsAttribute(),
 
+			"deletion_disks_retention_days": deletionDisksRetentionDaysAttribute(),
+			"deletion_grace_period_days":    deletionGracePeriodDaysAttribute(),
+			"decommission_workflows":        decommissionWorkflowsAttribute(),
+
 			"creation_task_id": schema.StringAttribute{
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
@@ -207,6 +211,10 @@ type vmResourceModel struct {
 	NICS  types.List `tfsdk:"nics"`
 
 	Workflows types.List `tfsdk:"workflows"`
+
+	DeletionDisksRetentionDays types.Int32 `tfsdk:"deletion_disks_retention_days"`
+	DeletionGracePeriodDays    types.Int32 `tfsdk:"deletion_grace_period_days"`
+	DecommissionWorkflows      types.List  `tfsdk:"decommission_workflows"`
 
 	CreationTaskID    types.String  `tfsdk:"creation_task_id"`
 	AwaitDeletionTask types.Bool    `tfsdk:"await_deletion_task"`
@@ -547,7 +555,7 @@ func (r *vmResource) Delete(ctx context.Context, req resource.DeleteRequest, res
 		ctx,
 		client.GQLRequest{
 			Query:     client.VMQuery,
-			Variables: map[string]interface{}{"id": data.ID.ValueString()},
+			Variables: map[string]interface{}{"input": data.deleteInput(ctx, &resp.Diagnostics)},
 			Operation: "delete",
 		},
 		&res,

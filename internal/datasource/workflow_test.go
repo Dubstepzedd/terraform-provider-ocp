@@ -33,6 +33,7 @@ func TestWorkflowDataSource_SendsTheLookupAndMapsTheAnswer(t *testing.T) {
 				"id": "wf-1", "name": "example-workflow", "note": "n", "region": "SWEDEN", "osFamily": "LINUX", "managed": "MANAGED",
 				"defaultOrder": 5, "isEnabled": true, "isExecutableOnce": false, "isProvisioningOnly": true, "isProvisioningMandatory": false,
 				"isDecommissionOnly": false, "isDecommissionMandatory": false, "defaultCanFail": true,
+				"params":   map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
 				"customer": map[string]interface{}{"id": "cust-1"},
 			},
 			wantVariables: map[string]interface{}{"filters": map[string]interface{}{
@@ -47,6 +48,7 @@ func TestWorkflowDataSource_SendsTheLookupAndMapsTheAnswer(t *testing.T) {
 				require.True(t, got.IsProvisioningOnly.ValueBool())
 				require.False(t, got.IsEnabled.IsNull() || !got.IsEnabled.ValueBool())
 				require.True(t, got.DefaultCanFail.ValueBool())
+				require.Equal(t, `{"properties":{},"type":"object"}`, got.ParamsJSON.ValueString())
 			},
 		},
 		{
@@ -55,7 +57,7 @@ func TestWorkflowDataSource_SendsTheLookupAndMapsTheAnswer(t *testing.T) {
 			answer: map[string]interface{}{
 				"id": "wf-2", "name": "example-workflow-without-values", "note": nil, "region": nil, "osFamily": nil, "managed": "NONE",
 				"defaultOrder": nil, "isEnabled": nil, "isExecutableOnce": nil, "isProvisioningOnly": nil, "isProvisioningMandatory": nil,
-				"isDecommissionOnly": nil, "isDecommissionMandatory": nil, "defaultCanFail": nil, "customer": nil,
+				"isDecommissionOnly": nil, "isDecommissionMandatory": nil, "defaultCanFail": nil, "params": nil, "customer": nil,
 			},
 			wantVariables: map[string]interface{}{"id": "wf-2"},
 			check: func(t *testing.T, got workflowDataSourceModel) {
@@ -64,6 +66,7 @@ func TestWorkflowDataSource_SendsTheLookupAndMapsTheAnswer(t *testing.T) {
 				require.True(t, got.IsEnabled.IsNull(), "an unreported flag is null, not false")
 				require.True(t, got.DefaultOrder.IsNull())
 				require.True(t, got.Note.IsNull())
+				require.True(t, got.ParamsJSON.IsNull(), "no params is null, not an empty string")
 				require.Equal(t, "NONE", got.Managed.ValueString())
 			},
 		},

@@ -34,4 +34,5 @@ A workflow OCP can run on a virtual host, for example during provisioning or dec
 - `managed` (String) `MANAGED`, `UNMANAGED` or `NONE`.
 - `note` (String)
 - `os_family` (String)
+- `params_json` (String) The JSON schema OCP validates the parameters of this workflow against, as compact JSON.
 - `region` (String)

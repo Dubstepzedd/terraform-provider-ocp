@@ -529,8 +529,8 @@ mutation resize($input: VirtualHostResizeInput!) {
     ... on Error { message }
   }
 }
-mutation delete($id: GlobalID!) {
-  data: virtualHostDelete(input: {virtualHost: $id, gracePeriod: 0}) {
+mutation delete($input: VirtualHostDeleteInput!) {
+  data: virtualHostDelete(input: $input) {
     __typename
     ... on VirtualHostDeleteResult { taskExecution { id virtualHostList(first:2) { edges {node { id } } } } }
     ... on ValidationErrors { message errors { field messages } }

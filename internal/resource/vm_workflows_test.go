@@ -51,6 +51,7 @@ func vmWithWorkflows(t *testing.T, workflows types.List) vmResourceModel {
 		Disks:                  emptyList(t, diskObjectType),
 		Tags:                   types.SetNull(types.StringType),
 		Workflows:              workflows,
+		DecommissionWorkflows:  types.ListNull(workflowObjectType),
 		Timeouts: timeoutsModel{
 			Create: timetypes.NewGoDurationValue(time.Minute),
 			Read:   timetypes.NewGoDurationValue(time.Minute),

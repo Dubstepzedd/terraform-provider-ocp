@@ -34,7 +34,9 @@ func workflowsAttribute() schema.ListNestedAttribute {
 		Optional: true,
 		Description: "Workflows to run on the VM when it is created. Only used at creation and never read back from OCP:" +
 			" the value is kept as configured, importing a VM leaves it unset, and changing it later is recorded" +
-			" with a plan warning but does not change or recreate the VM.",
+			" with a plan warning but does not change or recreate the VM." +
+			" OCP runs the workflows in list order and inserts any missing mandatory workflows at the start of the list," +
+			" ordered by their default order.",
 		PlanModifiers: []planmodifier.List{warnWhenWorkflowsChange{}},
 		NestedObject: schema.NestedAttributeObject{
 			Attributes: map[string]schema.Attribute{

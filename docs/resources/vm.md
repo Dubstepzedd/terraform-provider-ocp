@@ -36,18 +36,34 @@ Use this resource to manage OCP VirtualHost.
 - `await_deletion_task` (Boolean) Set to await VM deletion task, otherwise VM will be considered deleted immediatelly. Only use this, if potential new VM does not use the same resources - IPs, hostname, etc. Not readable via the OCP API; seeded to its default on import.
 - `cluster_type` (String) Allowed values: `PRIMARY` & `SECONDARY`. Defaults to `PRIMARY`
 - `cores_per_socket` (Number)
+- `decommission_workflows` (Attributes List) Workflows to run on the VM when it is deleted, in this order. OCP inserts the mandatory decommission workflows at the start of the list by itself. Only used when the VM is deleted and never read back from OCP: the value is kept as configured and importing a VM leaves it unset. (see [below for nested schema](#nestedatt--decommission_workflows))
+- `deletion_disks_retention_days` (Number) Days the disks of the VM are kept in the primary site after the VM is deleted, between 0 and 30. Only used when the VM is deleted and never read back from OCP: when unset, the OCP default applies (2 days at the time of writing), and importing a VM leaves it unset.
+- `deletion_grace_period_days` (Number) Days of grace period for the decommission of the VM when it is deleted, between 0 and 30. Only used when the VM is deleted and never read back from OCP: when unset, the provider sends 0, and importing a VM leaves it unset.
 - `disks` (Attributes List) (see [below for nested schema](#nestedatt--disks))
 - `join_to_domain` (Boolean) Not readable via the OCP API. Preserved as-is on refresh; seeded to its default on import.
 - `nics` (Attributes List) (see [below for nested schema](#nestedatt--nics))
 - `os_disk_size_gb` (Number)
 - `tag_ids` (Set of String)
 - `timeouts` (Attributes) (see [below for nested schema](#nestedatt--timeouts))
-- `workflows` (Attributes List) Workflows to run on the VM when it is created. Only used at creation and never read back from OCP: the value is kept as configured, importing a VM leaves it unset, and changing it later is recorded with a plan warning but does not change or recreate the VM. (see [below for nested schema](#nestedatt--workflows))
+- `workflows` (Attributes List) Workflows to run on the VM when it is created. Only used at creation and never read back from OCP: the value is kept as configured, importing a VM leaves it unset, and changing it later is recorded with a plan warning but does not change or recreate the VM. OCP runs the workflows in list order and inserts any missing mandatory workflows at the start of the list, ordered by their default order. (see [below for nested schema](#nestedatt--workflows))
 
 ### Read-Only
 
 - `creation_task_id` (String)
 - `id` (String) The ID of this resource.
+
+<a id="nestedatt--decommission_workflows"></a>
+### Nested Schema for `decommission_workflows`
+
+Required:
+
+- `workflow_id` (String) ID of the workflow, for example from the `ocp_workflow` data source.
+
+Optional:
+
+- `can_fail` (Boolean) Whether the workflow is allowed to fail (OCP's `canFail`). Not sent if unset.
+- `params_json` (String) Parameters for the workflow as JSON, for example `jsonencode({ key = "value" })`. Not sent if unset.
+
 
 <a id="nestedatt--disks"></a>
 ### Nested Schema for `disks`

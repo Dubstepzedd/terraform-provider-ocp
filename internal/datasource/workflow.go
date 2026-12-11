@@ -5,6 +5,7 @@ package datasource
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/utils"
@@ -58,6 +59,10 @@ func (d *workflowDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			"is_decommission_only":      schema.BoolAttribute{Computed: true},
 			"is_decommission_mandatory": schema.BoolAttribute{Computed: true},
 			"default_can_fail":          schema.BoolAttribute{Computed: true},
+			"params_json": schema.StringAttribute{
+				Computed:    true,
+				Description: "The JSON schema OCP validates the parameters of this workflow against, as compact JSON.",
+			},
 		},
 	}
 }
@@ -78,6 +83,7 @@ type workflowDataSourceModel struct {
 	IsDecommissionOnly      types.Bool   `tfsdk:"is_decommission_only"`
 	IsDecommissionMandatory types.Bool   `tfsdk:"is_decommission_mandatory"`
 	DefaultCanFail          types.Bool   `tfsdk:"default_can_fail"`
+	ParamsJSON              types.String `tfsdk:"params_json"`
 }
 
 const workflowQuery = `
@@ -97,6 +103,7 @@ query get($id: GlobalID, $filters: WorkflowFilter, $required: Boolean! = true) {
     isDecommissionOnly
     isDecommissionMandatory
     defaultCanFail
+    params
     customer { id }
   }
 }
@@ -140,6 +147,7 @@ func (d *workflowDataSource) Read(ctx context.Context, req datasource.ReadReques
 			IsDecommissionOnly      *bool  `json:"isDecommissionOnly"`
 			IsDecommissionMandatory *bool  `json:"isDecommissionMandatory"`
 			DefaultCanFail          *bool  `json:"defaultCanFail"`
+			Params                  json.RawMessage
 			Customer                *client.NodeGQL
 		}
 	}
@@ -172,6 +180,12 @@ func (d *workflowDataSource) Read(ctx context.Context, req datasource.ReadReques
 	data.IsDecommissionOnly = types.BoolPointerValue(w.IsDecommissionOnly)
 	data.IsDecommissionMandatory = types.BoolPointerValue(w.IsDecommissionMandatory)
 	data.DefaultCanFail = types.BoolPointerValue(w.DefaultCanFail)
+	params, err := utils.CompactJSON(w.Params)
+	if err != nil {
+		resp.Diagnostics.AddError("Client Error", "invalid params returned by OCP: "+err.Error())
+		return
+	}
+	data.ParamsJSON = params
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

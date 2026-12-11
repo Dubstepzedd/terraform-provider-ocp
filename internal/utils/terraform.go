@@ -4,7 +4,9 @@
 package utils
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/Vivicta-SC/terraform-provider-ocp/internal/client"
@@ -35,6 +37,18 @@ func GetTFSetFromGQLConnection(ctx context.Context, connection client.Connection
 		diag.Append(diag_...)
 	}
 	return ret
+}
+
+func CompactJSON(raw json.RawMessage) (types.String, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return types.StringNull(), nil
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, trimmed); err != nil {
+		return types.StringNull(), err
+	}
+	return types.StringValue(buf.String()), nil
 }
 
 func FromTFStringSetToGo(ctx context.Context, attr types.Set, diags *diag.Diagnostics) []string {
