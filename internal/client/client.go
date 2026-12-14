@@ -354,12 +354,21 @@ func TaskOutcome(taskID, state, step string) (bool, error) {
 	case "CANCELED", "FAILURE", "INVALID_INPUT":
 		return true, fmt.Errorf("task %s ended with state %s%s", taskID, state, detail)
 	case "AWAITING_ACTION":
-		return true, fmt.Errorf(
-			"task %s is awaiting manual action%s and will not progress on its own; check its task log in OCP",
-			taskID, detail,
-		)
+		return true, &TaskAwaitingActionError{TaskID: taskID, detail: detail}
 	}
 	return false, nil
+}
+
+type TaskAwaitingActionError struct {
+	TaskID string
+	detail string
+}
+
+func (e *TaskAwaitingActionError) Error() string {
+	return fmt.Sprintf(
+		"task %s is awaiting manual action%s and will not progress on its own; check its task log in OCP",
+		e.TaskID, e.detail,
+	)
 }
 
 func (c *OCPClient) AwaitTask(ctx context.Context, taskID string, opts ...*DoOpts) error {

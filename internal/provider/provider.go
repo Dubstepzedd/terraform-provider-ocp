@@ -134,10 +134,14 @@ func (p *ocpProvider) Resources(_ context.Context) []func() resource.Resource {
 		ocpresource.NewSeparationPodResource,
 		ocpresource.NewSTAASVolumeResource,
 		ocpresource.NewVMResource,
+		ocpresource.NewVMSnapshotResource,
 	}
 }
 func (p *ocpProvider) Actions(_ context.Context) []func() action.Action {
 	return []func() action.Action{
 		ocpaction.NewAwaitTaskAction,
+		ocpaction.NewVMPowerAction,
+		ocpaction.NewVMRestoreAction,
+		ocpaction.NewVMRestoreDecisionAction,
 	}
 }
